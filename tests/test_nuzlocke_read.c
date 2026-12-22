@@ -15,6 +15,7 @@ static const GameProfile k_profile = {
     .battle_type_flags = 0x02000E10, .battlers_count = 0x02000E00,
     .battler_party_indexes = 0x02000E08, .battler_positions = 0x02000E04,
     .player_party_count = 0x02000000, .player_party = 0x02000400, .enemy_party = 0x02000800,
+    .battle_mons = 0x02001000, .battler_attacker = 0x02000E40,
     .main_in_battle = 0x03000010, .save_block1_ptr = 0x03000000, .save_block2_ptr = 0x03000004,
     .map_header = 0x02000E20, .battle_outcome = 0x02000E30, .pokemon_storage_ptr = 0x03000008,
     .species_count = 8, .species_info = 0x08000C00, .experience_tables = 0x08000D00,
@@ -139,6 +140,7 @@ TEST(nuz_read_party_extras) {
     plain[3][1] = 16;
     fixture_put16(plain[3] + 2, (uint16_t)(7 | (3 << 7) | (2 << 11)));
     fixture_encode_mon(at(0x02000400), 0xAAAA0001, 0x12345678, plain, 0x02);
+    at(0x02000400 + 0x54)[0] = 9;
     GameMem m = mem();
     static NuzFacts f;
     ASSERT_TRUE(nuz_read(&k_profile, &m, false, &f));
@@ -183,6 +185,41 @@ TEST(nuz_read_battle_enemy_and_active_slot) {
     ASSERT_EQ(f.enemy_level, 3);
     ASSERT_EQ_HEX(f.enemy_pid, 0xCCCC0004);
     ASSERT_EQ(f.active_party, 1);
+    ASSERT_EQ(f.foe_species, 4);                         /* gBattleMons still empty: the lead */
+    at(0x02000E04)[0] = 0; at(0x02000E04)[1] = 1;
+    fixture_put16(at(0x02001000), 6);                    /* the player's own battler */
+    fixture_put16(at(0x02001000 + 0x58), 5);             /* the foe sent out its second mon */
+    ASSERT_TRUE(nuz_read(&k_profile, &m, false, &f));
+    ASSERT_EQ(f.foe_species, 5);
+    ASSERT_EQ(f.enemy_species, 4);
+    at(0x02000E00)[0] = 4;                               /* double: the attacker, else the first foe */
+    at(0x02000E04)[2] = 2; at(0x02000E04)[3] = 3;
+    fixture_put16(at(0x02001000 + 3 * 0x58), 7);
+    ASSERT_TRUE(nuz_read(&k_profile, &m, false, &f));
+    ASSERT_EQ(f.foe_species, 5);
+    at(0x02000E40)[0] = 3;
+    ASSERT_TRUE(nuz_read(&k_profile, &m, false, &f));
+    ASSERT_EQ(f.foe_species, 7);
+}
+
+TEST(nuz_read_borrowed_party) {
+    static NuzFacts f;
+    GameMem m = mem();
+    build();
+    ASSERT_TRUE(nuz_read(&k_profile, &m, false, &f));
+    ASSERT_TRUE(!f.party_borrowed);
+    fixture_put16(at(SB1 + 0x139C + 2 * 0x57), 2);       /* Wally's lesson */
+    ASSERT_TRUE(nuz_read(&k_profile, &m, false, &f));
+    ASSERT_TRUE(f.party_borrowed);
+    build();
+    at(SB1 + 4)[0] = 9; at(SB1 + 4)[1] = 3;              /* Slateport Battle Tent */
+    ASSERT_TRUE(nuz_read(&k_profile, &m, false, &f));
+    ASSERT_TRUE(f.party_borrowed);
+    build();
+    put_mon(at(0x02000400), 0xAAAA0001, 61226, 3, 16, 0); /* Steven's */
+    at(0x02000400 + 0x54)[0] = 9;
+    ASSERT_TRUE(nuz_read(&k_profile, &m, false, &f));
+    ASSERT_TRUE(f.party_borrowed);
 }
 
 TEST(nuz_families_follow_evolution_lines) {
@@ -291,6 +328,7 @@ void run_nuzlocke_read_tests(void) {
     RUN_TEST(nuz_read_party_extras);
     RUN_TEST(nuz_read_boxes_with_level_from_exp);
     RUN_TEST(nuz_read_battle_enemy_and_active_slot);
+    RUN_TEST(nuz_read_borrowed_party);
     RUN_TEST(nuz_families_follow_evolution_lines);
     RUN_TEST(nuz_shiny_and_time_format);
     RUN_TEST(nuz_read_quest_log_and_teachy_tv);

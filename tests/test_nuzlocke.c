@@ -67,7 +67,7 @@ static void enter_battle(uint16_t species, uint32_t pid, uint32_t flags) {
     s_f.battle_flags = flags;
     s_f.ignore_battle = (flags & g_emerald_rules.nuz_ignore_mask) != 0;   /* what nuz_read fills */
     s_f.battle_outcome = 0;
-    s_f.enemy_species = species;
+    s_f.enemy_species = s_f.foe_species = species;
     s_f.enemy_level = 5;
     s_f.enemy_pid = pid;
     s_f.enemy_ot = TID;
@@ -77,7 +77,7 @@ static void leave_battle(uint8_t outcome) {
     s_f.battle_outcome = outcome;
     step();
     s_f.in_battle = false;
-    s_f.enemy_species = 0;
+    s_f.enemy_species = s_f.foe_species = 0;
     step();
 }
 
@@ -475,7 +475,89 @@ TEST(nuz_teachy_tv_party_swap_is_not_a_gift) {
     ASSERT_EQ(s_run.member_count, 2);
 }
 
+/* Rentals (or Wally's Zigzagoon) join, faint and leave without touching the run. */
+TEST(nuz_borrowed_party_is_ignored) {
+    setup();
+    party_mon(0, PLAIN(1), 20, 20);
+    start_run();
+    step();
+    s_f.party_borrowed = true;
+    for (int i = 0; i < 3; i++) party_mon((uint8_t)i, PLAIN(50 + (uint32_t)i), 33, 20);
+    for (int i = 0; i < 5; i++) step();
+    for (int i = 0; i < 3; i++) s_f.party[i].hp = 0;
+    for (int i = 0; i < 2 * NUZ_DEATH_FRAMES; i++) step();
+    s_f.party_borrowed = false;                  /* the flag clears a moment before the party is back */
+    for (int i = 0; i < 5; i++) step();
+    s_f.party_count = 0;
+    party_mon(0, PLAIN(1), 20, 20);
+    for (int i = 0; i < 2 * NUZ_BORROW_HOLD; i++) step();
+    ASSERT_EQ(s_run.member_count, 1);
+    ASSERT_EQ(s_run.deaths, 0);
+    ASSERT_TRUE(!s_run.wiped);
+    party_mon(1, PLAIN(60), 40, 20);             /* real gifts count again */
+    step();
+    ASSERT_EQ(s_run.member_count, 2);
+}
+
+/* Taking longer to reach the grass after a reload doesn't hide the re-roll; a second one is extra. */
+TEST(nuz_reroll_later_than_the_first_encounter) {
+    setup();
+    party_mon(0, PLAIN(1), 20, 20);
+    s_f.mapsec = 45;
+    start_run();
+    for (int i = 0; i < 300; i++) step();
+    enter_battle(30, PLAIN(9), 0);
+    step();
+    leave_battle(4);
+    s_f.play_time -= 100;
+    for (int i = 0; i < 200; i++) step();
+    enter_battle(31, PLAIN(10), 0);
+    step();
+    ASSERT_EQ(s_ev[0].kind, NUZ_KIND_REROLL);
+    leave_battle(4);
+    enter_battle(32, PLAIN(11), 0);
+    step();
+    ASSERT_EQ(s_ev[0].kind, NUZ_KIND_EXTRA);
+    ASSERT_EQ(s_run.rerolls, 1);
+}
+
+TEST(nuz_death_keeps_the_evolved_species_and_new_name) {
+    setup();
+    NuzMon* m = party_mon(0, PLAIN(1), 10, 20);
+    m->nick[0] = 0xBB;
+    start_run();
+    step();
+    m->species = 12;
+    m->nick[0] = 0xCC;
+    m->hp = 0;
+    for (int i = 0; i < NUZ_DEATH_FRAMES; i++) step();
+    ASSERT_EQ(s_run.deaths, 1);
+    ASSERT_EQ(s_run.members[0].species, 12);
+    ASSERT_EQ(s_run.members[0].nick[0], 0xCC);
+    NuzEvent e;                                  /* a death line from an older log has no name */
+    ASSERT_TRUE(nuz_parse("death pt=1 key=1:2:0 sec=1 sp=0 lv=1 foe=0", &e));
+    e.key = s_run.members[0].key;
+    s_run.members[0].dead = false;
+    nuz_apply(&s_run, &e);
+    ASSERT_EQ(s_run.members[0].species, 12);
+    ASSERT_EQ(s_run.members[0].nick[0], 0xCC);
+}
+
+TEST(nuz_full_run_stops_logging_joins) {
+    setup();
+    start_run();
+    s_run.member_count = NUZ_MEMBERS_MAX;
+    party_mon(0, PLAIN(1), 20, 20);
+    step();
+    step();
+    ASSERT_EQ(count_type(NUZ_EV_GIFT), 0);
+}
+
 void run_nuzlocke_tests(void) {
+    RUN_TEST(nuz_borrowed_party_is_ignored);
+    RUN_TEST(nuz_reroll_later_than_the_first_encounter);
+    RUN_TEST(nuz_death_keeps_the_evolved_species_and_new_name);
+    RUN_TEST(nuz_full_run_stops_logging_joins);
     RUN_TEST(nuz_backfill_marks_owned_routes);
     RUN_TEST(nuz_first_encounter_then_second_is_extra);
     RUN_TEST(nuz_catch_joins_after_battle_and_links_route);

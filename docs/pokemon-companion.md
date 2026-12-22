@@ -182,6 +182,7 @@ From then on the tracker watches the game and keeps score:
 - **Dupes clause.** An encounter whose evolution line is already in your run doesn't use up the area. Neither does a shiny.
 - **Gifts.** Pokemon you're given (starter, eggs, Castform, Beldum, fossils, trades) join the run without using up an area.
 - **Deaths.** A Pokemon that faints is dead for good, in battle or from poison on the field. Healing it is fine. Sending it back into battle is flagged as a rule break.
+- **Borrowed Pokemon.** Battle Tents, the Battle Frontier, Trainer Hill, link battles, the fight alongside Steven and Wally's catching lesson don't touch the run: nothing joins and no faint counts.
 - **Reloads.** Loading a savestate, rewinding, or loading an older in-game save is counted. If you go back to before a death, the death still counts and the run is marked "reloaded after death". Battling again on an area you'd already used after a reload is flagged as a re-roll.
 
 Use `[` and `]` to switch between **Routes**, **Team** (everyone in the run: green in your party, grey in the PC, red if dead) and **Graveyard** (each death with where it happened and what did it, plus the rule checks).

@@ -81,6 +81,8 @@ const GameRules g_emerald_rules = {
     .facility_map_count = (uint8_t)(sizeof(k_emerald_facility_maps) / sizeof(k_emerald_facility_maps[0])),
     .flag_badge01 = 0x867, .var_starter = 0x4023, .var_altering_cave = 0x403E,
     .partner_otid = 61226,  /* Steven's mons: pret pokeemerald 731ad5b src/battle_tower.c STEVEN_OTID */
+    /* VAR_PETALBURG_CITY_STATE: Wally's catching lesson, with a Zigzagoon as the whole party */
+    .var_borrowed_party = 0x4057, .borrowed_party_value = 2,
     .leaders = {265, 266, 267, 268, 269, 270, 271, 272},              /* TRAINER_ROXANNE_1 .. TRAINER_JUAN_1 */
     .league = {261, 262, 263, 264, 335}, .league_count = 5,           /* Sidney .. Drake, Wallace */
     .champion_trainer = 335,

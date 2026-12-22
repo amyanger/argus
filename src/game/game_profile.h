@@ -87,6 +87,8 @@ typedef struct {
     uint16_t var_starter;              /* VAR_STARTER_MON */
     uint16_t var_altering_cave;        /* VAR_ALTERING_CAVE_WILD_SET */
     uint32_t partner_otid;             /* OT ID of in-game partner mons; 0 = none */
+    uint16_t var_borrowed_party;       /* while this var holds borrowed_party_value, a script has */
+    uint16_t borrowed_party_value;     /* swapped in a party with the player's own OT; 0 = none */
     uint16_t leaders[8];               /* gym leaders in badge order */
     uint16_t league[16];               /* Elite Four and Champion trainer ids */
     uint8_t league_count;

@@ -42,7 +42,7 @@ bool run_is_leader(const GameRules* r, uint16_t trainer) {
     return false;
 }
 
-static bool facility_map(const GameRules* r, uint8_t group, uint8_t num) {
+bool run_facility_map(const GameRules* r, uint8_t group, uint8_t num) {
     for (uint8_t i = 0; i < r->facility_map_count; i++) {
         const MapRange* m = &r->facility_maps[i];
         if (group == m->group && num >= m->first && num <= m->last) return true;
@@ -153,7 +153,7 @@ bool run_read(const GameProfile* p, const GameMem* m, uint16_t enemy_species, Ru
     f->whiteout = f->callback2 != 0 && f->callback2 == p->cb2_whiteout;
     game_mem_read8(m, sb1_addr + SB1_LOCATION, &f->map_group);
     game_mem_read8(m, sb1_addr + SB1_LOCATION + 1, &f->map_num);
-    f->facility = facility_map(r, f->map_group, f->map_num);
+    f->facility = run_facility_map(r, f->map_group, f->map_num);
     read_battle(p, m, f);
     return true;
 }

@@ -269,7 +269,7 @@ static void track_faints(RunTracker* t, const RunLog* log, const NuzFacts* nf, u
         ev.key = m->key;
         ev.species = m->species;
         ev.level = m->level;
-        ev.foe = nf->in_battle ? nf->enemy_species : 0;
+        ev.foe = nf->in_battle ? nf->foe_species : 0;
         ev.sec = nf->mapsec;
         emit_edge(&ev, out, n);
         if (t->in_battle && t->battle_faints < 12) t->faint_pts[t->battle_faints++] = pt;

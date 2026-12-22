@@ -71,7 +71,11 @@ void nuz_apply(NuzRun* run, const NuzEvent* ev) {
             r->pt = ev->pt;
         } else if (ev->kind == NUZ_KIND_REROLL) {
             run->rerolls++;
-            if (r) r->rerolled = true;
+            if (r) {
+                r->rerolled = true;
+                r->undone = false;
+                r->pt = ev->pt;
+            }
         }
         break;
     case NUZ_EV_OUT:
@@ -97,6 +101,8 @@ void nuz_apply(NuzRun* run, const NuzEvent* ev) {
             mb->death_sec = ev->sec;
             mb->death_level = ev->level;
             mb->foe = ev->foe;
+            if (ev->species) mb->species = ev->species;
+            if (ev->nick[0]) memcpy(mb->nick, ev->nick, sizeof(mb->nick));
             run->deaths++;
         }
         break;
@@ -116,6 +122,10 @@ void nuz_apply(NuzRun* run, const NuzEvent* ev) {
                 mb->reloaded_after = true;
                 run->reloaded_after_death = true;
             }
+        }
+        for (int i = 0; i < NUZ_ROUTES; i++) {
+            NuzRoute* rt = &run->routes[i];
+            if (rt->used && rt->pt > ev->to && rt->pt <= ev->from) rt->undone = true;
         }
         /* The new timeline starts here; later events push max_pt up again. */
         run->max_pt = ev->pt;
@@ -159,8 +169,8 @@ int nuz_format(const NuzEvent* ev, char* out, size_t out_size) {
                      nuz_kind_name(ev->kind), nick);
         break;
     case NUZ_EV_DEATH:
-        n = snprintf(out, out_size, "%s pt=%u key=%s sec=%u sp=%u lv=%u foe=%u", t, pt, key, sec, sp, lv,
-                     (unsigned)ev->foe);
+        n = snprintf(out, out_size, "%s pt=%u key=%s sec=%u sp=%u lv=%u foe=%u nick=%s", t, pt, key, sec, sp, lv,
+                     (unsigned)ev->foe, nick);
         break;
     case NUZ_EV_DEADUSED:
         n = snprintf(out, out_size, "%s pt=%u key=%s", t, pt, key);
@@ -256,7 +266,7 @@ static uint8_t classify(const NuzRun* run, const NuzFacts* f, const uint16_t* fa
     if (sec == NUZ_SEC_NONE) return NUZ_KIND_EXTRA;
     const NuzRoute* r = &run->routes[sec];
     if (!r->used) return is_dupe(run, family, f->enemy_species) ? NUZ_KIND_DUPE : NUZ_KIND_FIRST;
-    return r->pt > f->play_time ? NUZ_KIND_REROLL : NUZ_KIND_EXTRA;
+    return r->undone || r->pt > f->play_time ? NUZ_KIND_REROLL : NUZ_KIND_EXTRA;
 }
 
 static uint8_t to_sec(uint8_t v, uint8_t sec_count) {
@@ -279,6 +289,7 @@ static bool emitted_key(const NuzEvent* out, uint8_t n, NuzKey key) {
 
 static uint8_t track_joins(NuzTracker* t, const NuzRun* run, const NuzMon* mons, uint16_t count,
                            uint8_t sec_count, uint32_t pt, NuzEvent* out, uint8_t n) {
+    if (run->member_count >= NUZ_MEMBERS_MAX) return n;   /* no room: it would be logged every frame */
     for (uint16_t i = 0; i < count && n < NUZ_EVENTS_MAX; i++) {
         const NuzMon* mon = &mons[i];
         if (mon->species == 0 || mon->egg || nuz_find_member(run, mon->key) >= 0 ||
@@ -333,13 +344,14 @@ uint8_t nuz_track_step(NuzTracker* t, const NuzRun* run, const NuzFacts* f, cons
         }
     }
 
+    bool swapped = nuz_party_swapped(&t->party_base, f);
     /* Battle edges. A battle already running when tracking began is ignored. */
     bool rising = f->in_battle && !t->prev_in_battle;
     bool falling = !f->in_battle && t->prev_in_battle;
     if (rising) {
         t->outcome = 0;
         t->deadused_logged = false;
-        t->battle_ignored = !t->have_prev || f->enemy_species == 0 || f->ignore_battle;
+        t->battle_ignored = !t->have_prev || f->enemy_species == 0 || f->ignore_battle || swapped;
         if (!t->battle_ignored) {
             bool shiny = nuz_is_shiny(f->enemy_pid, f->enemy_ot);
             NuzEvent* ev = &out[n++];
@@ -370,12 +382,14 @@ uint8_t nuz_track_step(NuzTracker* t, const NuzRun* run, const NuzFacts* f, cons
     t->prev_in_battle = f->in_battle;
     t->have_prev = true;
 
-    bool swapped = nuz_party_swapped(&t->party_base, f);
     /* New Pokemon. A catch lands in the party before the battle ends, so wait for it. */
     if (!f->in_battle && !swapped) {
         n = track_joins(t, run, f->party, f->party_count, sec_count, pt, out, n);
         if (f->has_boxes) n = track_joins(t, run, f->boxes, f->box_count, sec_count, pt, out, n);
     }
+
+    /* Faints of borrowed Pokemon, or of your own in a facility, don't count. t->hp waits as it is. */
+    if (swapped) return n;
 
     /* Deaths: a member seen alive whose HP then stays 0 for NUZ_DEATH_FRAMES frames. */
     NuzHpWatch next[NUZ_PARTY_MAX];
@@ -415,7 +429,8 @@ uint8_t nuz_track_step(NuzTracker* t, const NuzRun* run, const NuzFacts* f, cons
             ev->sec = here;
             ev->species = mon->species;
             ev->level = mon->level;
-            ev->foe = f->in_battle ? f->enemy_species : 0;
+            ev->foe = f->in_battle ? f->foe_species : 0;
+            memcpy(ev->nick, mon->nick, sizeof(ev->nick));
         }
     }
     memcpy(t->hp, next, sizeof(next));

@@ -59,6 +59,9 @@ typedef struct {
     bool enemy_owned;            /* dex owned bit of NuzFacts.enemy_species at read time */
 } RunFacts;
 
+/* A Battle Tent, Battle Frontier or Trainer Hill map (rules->facility_maps). */
+bool run_facility_map(const GameRules* r, uint8_t group, uint8_t num);
+
 /* Fills f; f->valid false while save blocks are unreadable. enemy_species is
  * NuzFacts.enemy_species (0 outside battle). */
 bool run_read(const GameProfile* p, const GameMem* m, uint16_t enemy_species, RunFacts* f);

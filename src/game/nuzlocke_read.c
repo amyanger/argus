@@ -2,6 +2,7 @@
 #include "game/emerald_layout.h"
 #include "game/game.h"
 #include "game/pokemon.h"
+#include "game/runlog_read.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -68,11 +69,11 @@ static void read_party(const GameProfile* p, const GameMem* m, NuzFacts* f) {
     for (uint8_t i = 0; i < count; i++) {
         uint8_t raw[MON_PARTY_SIZE];
         MonData d;
-        /* A checksum failure (or a half-copied slot) leaves a hole the tracker skips. */
+        /* A checksum failure (or a half-made slot, level still 0) leaves a hole the tracker skips. */
         NuzMon* out = &f->party[f->party_count++];
         memset(out, 0, sizeof(*out));
         if (!game_mem_copy(m, p->player_party + (uint32_t)i * MON_PARTY_SIZE, raw, sizeof(raw)) ||
-            !pokemon_decode(raw, true, &d) || d.bad)
+            !pokemon_decode(raw, true, &d) || d.bad || d.level == 0)
             continue;
         fill_mon(&d, out);
     }
@@ -117,6 +118,21 @@ static void read_battle(const GameProfile* p, const GameMem* m, NuzFacts* f) {
     }
 
     if (!game_mem_read8(m, p->battlers_count, &count) || (count != 2 && count != 4)) return;
+    f->foe_species = f->enemy_species;   /* until gBattleMons shows who is out */
+    uint8_t attacker = 0xFF;
+    bool have_foe = false;
+    game_mem_read8(m, p->battler_attacker, &attacker);
+    for (uint8_t b = 0; b < count; b++) {
+        uint8_t pos;
+        uint16_t sp;
+        if (!game_mem_read8(m, p->battler_positions + b, &pos) || !(pos & 1) ||
+            (have_foe && b != attacker) ||
+            !game_mem_read16(m, p->battle_mons + b * BMON_SIZE + BMON_SPECIES, &sp) || sp == 0 ||
+            sp >= p->species_count)
+            continue;
+        f->foe_species = sp;
+        have_foe = true;
+    }
     for (uint8_t b = 0; b < count; b++) {
         uint8_t pos;
         uint16_t idx;
@@ -125,6 +141,21 @@ static void read_battle(const GameProfile* p, const GameMem* m, NuzFacts* f) {
             f->active_party = (int8_t)idx;
         break;
     }
+}
+
+static bool party_borrowed(const GameProfile* p, const GameMem* m, uint32_t sb1, const uint8_t loc[2],
+                           const NuzFacts* f) {
+    const GameRules* r = p->rules;
+    uint16_t v;
+    if (run_facility_map(r, loc[0], loc[1]) || (f->in_battle && (f->battle_flags & r->run_facility_mask)))
+        return true;
+    if (r->var_borrowed_party != 0 &&
+        game_mem_read16(m, sb1 + r->sb1_vars + 2u * (r->var_borrowed_party - 0x4000u), &v) &&
+        v == r->borrowed_party_value)
+        return true;
+    for (uint8_t i = 0; r->partner_otid != 0 && i < f->party_count; i++)
+        if (f->party[i].species != 0 && f->party[i].key.ot == r->partner_otid) return true;
+    return false;
 }
 
 bool nuz_read(const GameProfile* p, const GameMem* m, bool with_boxes, NuzFacts* f) {
@@ -149,17 +180,21 @@ bool nuz_read(const GameProfile* p, const GameMem* m, bool with_boxes, NuzFacts*
         f->teachy_tv = saved == p->teachy_tv_restore_cb &&
                        !(game_mem_read32(m, p->main_callback2, &cb2) && cb2 == p->cb2_overworld);
     f->play_time = ((((uint32_t)(pt[0] | (pt[1] << 8)) * 60u + pt[2]) * 60u + pt[3]) * 60u) + pt[4];
-    uint8_t loc[2];
+    uint8_t loc[2] = { 0xFF, 0xFF };
     if (!game_mem_copy(m, sb1 + SB1_LOC_GROUP, loc, sizeof(loc)) ||
         !game_map_section(m, p, loc[0], loc[1], &f->mapsec))
         f->mapsec = NUZ_SEC_NONE;
     read_party(p, m, f);
     read_battle(p, m, f);
+    f->party_borrowed = party_borrowed(p, m, sb1, loc, f);
     if (with_boxes) read_boxes(p, m, f);
     return true;
 }
 
 bool nuz_party_swapped(NuzPartyBase* base, const NuzFacts* f) {
+    if (f->party_borrowed) base->hold = NUZ_BORROW_HOLD;
+    else if (base->hold > 0) base->hold--;
+    if (base->hold > 0) return true;
     /* No baseline yet: nothing to compare with, so wait for the overworld. */
     if (f->teachy_tv && base->count == 0) return true;
     if (f->teachy_tv) {

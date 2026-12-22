@@ -128,7 +128,7 @@ static void attached(void) {
 
 static void enter_battle(uint16_t species, uint32_t pid) {
     s_nf.in_battle = true;
-    s_nf.enemy_species = species;
+    s_nf.enemy_species = s_nf.foe_species = species;
     s_nf.enemy_level = 5;
     s_nf.enemy_pid = pid;
     s_nf.enemy_ot = TID;
@@ -141,7 +141,7 @@ static void leave_battle(uint8_t outcome) {
     s_nf.battle_outcome = outcome;
     step_n(1);
     s_nf.in_battle = false;
-    s_nf.enemy_species = 0;
+    s_nf.enemy_species = s_nf.foe_species = 0;
     s_nf.battle_flags = 0;
     s_rf.battlers = 0;
     s_rf.opponent = 0;

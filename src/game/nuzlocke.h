@@ -33,7 +33,7 @@ typedef struct {
     uint16_t foe;        /* death: enemy species, 0 outside battle */
     uint32_t tid;        /* start */
     uint32_t from, to;   /* reload */
-    uint8_t nick[10];    /* caught, gift, owned */
+    uint8_t nick[10];    /* caught, gift, owned, death (all 0 in older logs) */
 } NuzEvent;
 
 #define NUZ_ROUTES      256
@@ -46,15 +46,16 @@ typedef struct {
     bool used;
     uint8_t result;       /* NuzResult */
     uint16_t species;     /* the encounter that used the route */
-    uint32_t pt;          /* when it was used */
+    uint32_t pt;          /* when it was used, or last re-rolled */
     int16_t member;       /* run member it produced, -1 none */
     int16_t gift;         /* first gift met here, -1 none */
     bool rerolled;        /* encountered again after a reload */
+    bool undone;          /* a reload went back past pt: the next encounter is a re-roll */
 } NuzRoute;
 
 typedef struct {
     NuzKey key;
-    uint16_t species;     /* species when it joined */
+    uint16_t species;     /* species when it joined, or when it died */
     uint8_t sec;
     uint8_t join;         /* NuzJoin */
     uint8_t nick[10];

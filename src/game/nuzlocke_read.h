@@ -49,7 +49,9 @@ typedef struct {
     uint32_t battle_flags;
     bool ignore_battle;       /* rules->nuz_ignore_mask: trainer, first battle, tutorials, ghosts */
     bool teachy_tv;           /* R16: savedCallback is Teachy TV's restore callback, off the overworld */
+    bool party_borrowed;      /* rentals, link, a partner's or a script's Pokemon are in the party */
     uint8_t battle_outcome;
+    uint16_t foe_species;     /* the opposing Pokemon on the field, the attacker if it is one */
     uint16_t enemy_species;   /* gEnemyParty[0]; 0 when none */
     uint8_t enemy_level;
     uint32_t enemy_pid, enemy_ot;
@@ -62,8 +64,9 @@ typedef struct {
 } NuzFacts;
 
 /* Personalities of the last party that was the player's own. */
-typedef struct { uint8_t count; uint32_t pid[NUZ_PARTY_MAX]; } NuzPartyBase;
-/* R16: true while the party is Teachy TV's Pokedude party: the restore callback is pending and no
+typedef struct { uint8_t count; uint8_t hold; uint32_t pid[NUZ_PARTY_MAX]; } NuzPartyBase;
+#define NUZ_BORROW_HOLD 60   /* frames after party_borrowed clears: the script restores the party last */
+/* True while the party isn't the player's own: party_borrowed (and a moment after it), or R16, Teachy TV's Pokedude party: the restore callback is pending and no
  * slot is one of base's, or there is no base yet. Otherwise base becomes this party; swapped frames
  * never move it. */
 bool nuz_party_swapped(NuzPartyBase* base, const NuzFacts* f);
