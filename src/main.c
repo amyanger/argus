@@ -530,7 +530,7 @@ static void print_usage(const char* prog) {
     printf("  --cheat-report         Print how each cheat was read (device, codes) and exit\n");
     printf("  --keymap <file>        Load custom keyboard bindings\n");
     printf("  --mute                 Start with audio muted (toggle in-game with M)\n");
-    printf("  --pin                  Keep the game at --scale in the top-left when the window is resized\n");
+    printf("  --pin                  Keep the game at --scale in the top-left of a window you can resize\n");
     printf("  --headless             Run without SDL window or audio\n");
     printf("  --frames <n>           Headless: number of frames to run\n");
     printf("  --hash-out <file>      Headless: write per-frame framebuffer hashes\n");
@@ -903,7 +903,7 @@ int main(int argc, char* argv[]) {
                 print_usage(argv[0]);
                 return 0;
             }
-            if (!frontend_init(&fe, scale)) {
+            if (!frontend_init(&fe, scale, pin_game)) {
                 LOG_ERROR("Failed to initialize frontend");
                 rom_picker_alert("Couldn't open the game window.");
                 return 1;
@@ -1360,7 +1360,7 @@ int main(int argc, char* argv[]) {
     }
 
     // Initialize frontend (SDL2), unless the library already opened the window
-    if (!fe_ready && !frontend_init(&fe, scale)) {
+    if (!fe_ready && !frontend_init(&fe, scale, pin_game)) {
         LOG_ERROR("Failed to initialize frontend");
         if (no_terminal) rom_picker_alert("Couldn't open the game window.");
         if (link_peer) link_peer_shutdown(link_peer);
@@ -1368,7 +1368,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    fe.pin = pin_game;
+    if (fe_ready) frontend_window_resized(&fe);   // the library handled its own resizes
     frontend_find_controller(&fe);   // one plugged in while the library was open
 
     int rom_path_len = snprintf(fe.rom_path, sizeof(fe.rom_path), "%s", rom_path);

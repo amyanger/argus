@@ -147,6 +147,8 @@ typedef struct Frontend {
 
     bool fullscreen;
     bool pin;                // --pin: game at --scale, top-left, whatever the window size
+    int set_w, set_h;        // window size the layout last asked for
+    int manual_w, manual_h;  // --pin: size the user or window manager chose, 0 = none
     bool paused;             // Spacebar — freeze emulation, mute audio, keep window responsive
     bool step_pending;       // true if frame advance just requested a single-step frame
     bool input_display_enabled; // F3 — mini-GBA HUD showing held buttons
@@ -186,9 +188,11 @@ typedef struct Frontend {
 typedef struct APU APU;
 
 void frontend_set_hints(void);
-bool frontend_init(Frontend* fe, int scale);
+bool frontend_init(Frontend* fe, int scale, bool pin);
 void frontend_destroy(Frontend* fe);
 void frontend_apply_layout(Frontend* fe);
+/* Lays out again for a size the window already has. */
+void frontend_window_resized(Frontend* fe);
 /* Opens the first controller found when none is open. */
 void frontend_find_controller(Frontend* fe);
 void frontend_present_frame(Frontend* fe, uint16_t* framebuffer);

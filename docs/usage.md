@@ -95,6 +95,7 @@ The folder and the recently played list are kept in `library.txt` in the app's s
 | `--link-master <path>` | Listen for a peer GBA at AF_UNIX socket path (host side) |
 | `--link-client <path>` | Connect to a peer GBA at AF_UNIX socket path (client side) |
 | `--mute` | Start with audio muted for this run (toggle back with `M`). The **Start muted** setting does the same every launch |
+| `--pin` | Keep the game at `--scale` in the top left corner of a window you can resize, so a screen capture of that corner always lines up. If the window is too small for that, the game is centered as usual |
 | `--video-filter <name>` | Screen filter for this run: `sharp`, `smooth` or `soft` (see [Screen filters](#screen-filters)) |
 | `--color-correct` | LCD color correction for this run |
 | `--trace <file>` | Write a per-instruction execution trace to `file` (expect 5-10x slowdown) |

@@ -58,7 +58,7 @@ void frontend_find_controller(Frontend* fe) {
     }
 }
 
-bool frontend_init(Frontend* fe, int scale) {
+bool frontend_init(Frontend* fe, int scale, bool pin) {
     memset(fe, 0, sizeof(*fe));
     berry_alerts_reset(&fe->berry_watch);
     daycare_alerts_reset(&fe->daycare_watch);
@@ -75,14 +75,18 @@ bool frontend_init(Frontend* fe, int scale) {
     }
 
     fe->scale = scale;
+    fe->pin = pin;
     fe->window = SDL_CreateWindow("Argus", SDL_WINDOWPOS_CENTERED,
                                   SDL_WINDOWPOS_CENTERED, SCREEN_WIDTH * scale,
                                   SCREEN_HEIGHT * scale,
-                                  SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE);
+                                  SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI |
+                                  (pin ? SDL_WINDOW_RESIZABLE : 0));
     if (!fe->window) {
         LOG_ERROR("SDL window creation failed: %s", SDL_GetError());
         return false;
     }
+
+    if (pin) SDL_SetWindowMinimumSize(fe->window, SCREEN_WIDTH, SCREEN_HEIGHT);
 
     fe->renderer = SDL_CreateRenderer(fe->window, -1, SDL_RENDERER_ACCELERATED);
     if (!fe->renderer) {
@@ -225,7 +229,7 @@ static void frontend_keep_on_screen(Frontend* fe, int display) {
 
     PxRect usable = {bounds.x, bounds.y, bounds.w, bounds.h};
     int new_x = x, new_y = y;
-    panel_layout_clamp_window(&new_x, &new_y, fe->plan.window_w, fe->plan.window_h, top,
+    panel_layout_clamp_window(&new_x, &new_y, fe->set_w, fe->set_h, top,
                               &usable);
     if (new_x != x || new_y != y) SDL_SetWindowPosition(fe->window, new_x, new_y);
 }
@@ -273,10 +277,13 @@ static void frontend_layout(Frontend* fe, bool resize_window) {
     if (resize_window && !fe->fullscreen) {
         int cur_w = 0, cur_h = 0;
         SDL_GetWindowSize(fe->window, &cur_w, &cur_h);
-        if (cur_w != fe->plan.window_w || cur_h != fe->plan.window_h) {
+        /* With --pin a hand-picked size stays, and only grows when the content needs it. */
+        fe->set_w = fe->plan.window_w > fe->manual_w ? fe->plan.window_w : fe->manual_w;
+        fe->set_h = fe->plan.window_h > fe->manual_h ? fe->plan.window_h : fe->manual_h;
+        if (cur_w != fe->set_w || cur_h != fe->set_h) {
             int display = SDL_GetWindowDisplayIndex(fe->window);
             if (display < 0) display = 0;
-            SDL_SetWindowSize(fe->window, fe->plan.window_w, fe->plan.window_h);
+            SDL_SetWindowSize(fe->window, fe->set_w, fe->set_h);
             frontend_keep_on_screen(fe, display);
             /* The new size or position can land on another display or change the pixel ratio. */
             frontend_measure(fe, &in);
@@ -394,6 +401,16 @@ static void frontend_layout(Frontend* fe, bool resize_window) {
     }
     fe->ow_dirty = true;
     if (fe->settings.open) settings_alloc(fe);
+}
+
+void frontend_window_resized(Frontend* fe) {
+    int w = 0, h = 0;
+    SDL_GetWindowSize(fe->window, &w, &h);
+    if (fe->pin && !fe->fullscreen && (w != fe->set_w || h != fe->set_h)) {
+        fe->manual_w = w;
+        fe->manual_h = h;
+    }
+    frontend_layout(fe, false);
 }
 
 void frontend_apply_layout(Frontend* fe) {
@@ -715,7 +732,7 @@ static void frontend_handle_window_event(Frontend* fe, const SDL_Event* event) {
 #endif
     if (event->window.windowID == SDL_GetWindowID(fe->window)) {
         if (event->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-            frontend_layout(fe, false);
+            frontend_window_resized(fe);
         }
         if (event->window.event == SDL_WINDOWEVENT_FOCUS_LOST) frontend_search_unfocus(fe);
 #if SDL_VERSION_ATLEAST(2, 0, 18)
