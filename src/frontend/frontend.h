@@ -146,6 +146,7 @@ typedef struct Frontend {
 #endif
 
     bool fullscreen;
+    bool pin;                // --pin: game at --scale, top-left, whatever the window size
     bool paused;             // Spacebar — freeze emulation, mute audio, keep window responsive
     bool step_pending;       // true if frame advance just requested a single-step frame
     bool input_display_enabled; // F3 — mini-GBA HUD showing held buttons

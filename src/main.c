@@ -530,6 +530,7 @@ static void print_usage(const char* prog) {
     printf("  --cheat-report         Print how each cheat was read (device, codes) and exit\n");
     printf("  --keymap <file>        Load custom keyboard bindings\n");
     printf("  --mute                 Start with audio muted (toggle in-game with M)\n");
+    printf("  --pin                  Keep the game at --scale in the top-left when the window is resized\n");
     printf("  --headless             Run without SDL window or audio\n");
     printf("  --frames <n>           Headless: number of frames to run\n");
     printf("  --hash-out <file>      Headless: write per-frame framebuffer hashes\n");
@@ -606,6 +607,7 @@ int main(int argc, char* argv[]) {
     uint32_t trace_frames = 0;
     int scale = 3;
     bool start_muted = false;
+    bool pin_game = false;
     bool headless = false;
     int headless_frames = 0;
     const char* hash_out_path = NULL;
@@ -661,6 +663,8 @@ int main(int argc, char* argv[]) {
             cheat_report = true;
         } else if (strcmp(argv[i], "--mute") == 0) {
             start_muted = true;
+        } else if (strcmp(argv[i], "--pin") == 0) {
+            pin_game = true;
         } else if (strcmp(argv[i], "--headless") == 0) {
             headless = true;
         } else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
@@ -1364,6 +1368,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    fe.pin = pin_game;
     frontend_find_controller(&fe);   // one plugged in while the library was open
 
     int rom_path_len = snprintf(fe.rom_path, sizeof(fe.rom_path), "%s", rom_path);

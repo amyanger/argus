@@ -78,7 +78,7 @@ bool frontend_init(Frontend* fe, int scale) {
     fe->window = SDL_CreateWindow("Argus", SDL_WINDOWPOS_CENTERED,
                                   SDL_WINDOWPOS_CENTERED, SCREEN_WIDTH * scale,
                                   SCREEN_HEIGHT * scale,
-                                  SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI);
+                                  SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE);
     if (!fe->window) {
         LOG_ERROR("SDL window creation failed: %s", SDL_GetError());
         return false;
@@ -288,6 +288,15 @@ static void frontend_layout(Frontend* fe, bool resize_window) {
     SDL_GetRendererOutputSize(fe->renderer, &out_w, &out_h);
     panel_layout_rects(&fe->plan, fe->panel_visible, out_w, out_h, &fe->game_rect,
                        &fe->panel_rect);
+    /* --pin: the game stays at --scale in the top-left corner however a tiling window
+     * manager sizes the window, so a capture of that corner is the same every launch. */
+    if (fe->pin && !fe->fullscreen) {
+        int gw = SCREEN_WIDTH * fe->plan.game_px_scale, gh = SCREEN_HEIGHT * fe->plan.game_px_scale;
+        if (gw + fe->panel_rect.w <= out_w && gh <= out_h && fe->panel_rect.h <= out_h) {
+            fe->game_rect = (PxRect){0, 0, gw, gh};
+            if (fe->panel_visible) fe->panel_rect.x = gw, fe->panel_rect.y = 0;
+        }
+    }
 
     /* The canvas density follows the rect, which can be smaller than the plan when the
      * drawable is too small for the panel. */
