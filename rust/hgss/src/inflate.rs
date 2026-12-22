@@ -32,8 +32,8 @@ impl Huff {
             h.count[l as usize] += 1;
         }
         let mut left: i32 = 1;
-        for len in 1..=MAX_BITS {
-            left = (left << 1) - i32::from(h.count[len]);
+        for &n in &h.count[1..=MAX_BITS] {
+            left = (left << 1) - i32::from(n);
             if left < 0 {
                 return Err(Damaged);
             }
