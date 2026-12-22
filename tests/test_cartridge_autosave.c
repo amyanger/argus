@@ -3,6 +3,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "cartridge/cartridge.h"
 #include "cartridge/flash.h"
@@ -68,7 +72,7 @@ TEST(autosave_atomic_no_tmp_leftover) {
     Cartridge cart;
     cart_init_for_test(&cart, "test_autosave_atomic.sav");
     remove(cart.save_path);
-    char tmp_path[300];
+    char tmp_path[ROM_PATH_LEN + 8];
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", cart.save_path);
     remove(tmp_path);
 
@@ -84,10 +88,40 @@ TEST(autosave_atomic_no_tmp_leftover) {
 TEST(autosave_write_marks_save_dirty) {
     Cartridge cart;
     cart_init_for_test(&cart, "test_autosave_dirty_flag.sav");
+    cart.save_type = SAVE_SRAM;
     ASSERT_TRUE(!cart.save_dirty);
 
     /* Writing into the save region (0x0E000000+) should set save_dirty. */
     cartridge_write8(&cart, 0x0E000000, 0xAA);
+    ASSERT_TRUE(cart.save_dirty);
+}
+
+/* Emerald sends command bytes just to read its save (chip ID, bank switch). Counting those as
+ * changes let an old savestate's chip overwrite a newer .sav after a soft reset. */
+TEST(autosave_flash_commands_alone_do_not_mark_dirty) {
+    Cartridge cart;
+    cart_init_for_test(&cart, "test_autosave_flash_cmd.sav");
+    cart.save_type = SAVE_FLASH128;
+    flash_init(&cart.flash, true);
+    static const uint32_t addr[] = {0x0E005555, 0x0E002AAA, 0x0E005555};
+    static const uint8_t bank[] = {0xAA, 0x55, 0xB0}, prog[] = {0xAA, 0x55, 0xA0};
+    static const uint8_t prep[] = {0xAA, 0x55, 0x80}, erase[] = {0xAA, 0x55};
+
+    for (int i = 0; i < 3; i++) cartridge_write8(&cart, addr[i], bank[i]);
+    cartridge_write8(&cart, 0x0E000000, 1);
+    ASSERT_EQ(cart.flash.bank, 1);
+    ASSERT_TRUE(!cart.save_dirty);
+
+    for (int i = 0; i < 3; i++) cartridge_write8(&cart, addr[i], prog[i]);
+    ASSERT_TRUE(!cart.save_dirty);
+    cartridge_write8(&cart, 0x0E000010, 0x42);
+    ASSERT_TRUE(cart.save_dirty);
+
+    cart.save_dirty = false;
+    for (int i = 0; i < 3; i++) cartridge_write8(&cart, addr[i], prep[i]);
+    for (int i = 0; i < 2; i++) cartridge_write8(&cart, addr[i], erase[i]);
+    ASSERT_TRUE(!cart.save_dirty);
+    cartridge_write8(&cart, 0x0E000000, 0x30);
     ASSERT_TRUE(cart.save_dirty);
 }
 
@@ -314,6 +348,36 @@ TEST(cart_load_rejects_file_shorter_than_header) {
     remove(path);
 }
 
+#ifndef _WIN32
+/* A .sav that exists but can't be read must never be replaced by a blank chip. */
+TEST(save_unreadable_file_is_left_alone) {
+    static Cartridge cart;
+    const char* path = "test_unreadable.sav";
+    remove(path);
+    ASSERT_EQ(mkdir(path, 0700), 0);             /* opens, but every read fails */
+    cart_init_for_test(&cart, path);
+    cartridge_load_save_file(&cart);
+    ASSERT_STR_EQ(cart.save_path, "");
+    rmdir(path);
+
+    FILE* f = fopen(path, "wb");
+    ASSERT_TRUE(f != NULL);
+    fputc(0x42, f);
+    fclose(f);
+    chmod(path, 0);
+    cart_init_for_test(&cart, path);
+    if (geteuid() != 0) {                        /* root reads it anyway */
+        cartridge_load_save_file(&cart);
+        cart.save_dirty = true;
+        ASSERT_EQ(cartridge_save_tick(&cart, (time_t)1000000), CART_FLUSH_NONE);
+        ASSERT_EQ(file_size(path), -1);          /* still locked: not replaced */
+    }
+    chmod(path, 0600);
+    ASSERT_EQ(file_size(path), 1);
+    remove(path);
+}
+#endif
+
 void run_cartridge_autosave_tests(void) {
     TEST_SUITE("cartridge_autosave");
     RUN_TEST(autosave_tick_no_op_when_clean);
@@ -321,6 +385,7 @@ void run_cartridge_autosave_tests(void) {
     RUN_TEST(autosave_tick_after_debounce_flushes);
     RUN_TEST(autosave_atomic_no_tmp_leftover);
     RUN_TEST(autosave_write_marks_save_dirty);
+    RUN_TEST(autosave_flash_commands_alone_do_not_mark_dirty);
     RUN_TEST(autosave_skips_when_save_type_none);
     RUN_TEST(autosave_failed_flush_waits_for_debounce);
     RUN_TEST(save_path_truncation_equal_to_rom_path);
@@ -328,6 +393,9 @@ void run_cartridge_autosave_tests(void) {
     RUN_TEST(save_path_too_long_rom_path);
     RUN_TEST(save_roundtrip_with_rtc_trailer);
     RUN_TEST(save_overwrites_existing_save);
+#ifndef _WIN32
+    RUN_TEST(save_unreadable_file_is_left_alone);
+#endif
     RUN_TEST(cart_tick_reports_none_when_clean);
     RUN_TEST(cart_tick_reports_none_inside_debounce);
     RUN_TEST(cart_tick_reports_ok_on_flush);

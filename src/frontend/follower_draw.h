@@ -1,6 +1,7 @@
 #ifndef FOLLOWER_DRAW_H
 #define FOLLOWER_DRAW_H
 
+#include "common.h"
 #include "frontend/cry_player.h"
 #include "frontend/follower_ambient.h"
 #include "frontend/follower_talk_ui.h"
@@ -25,7 +26,7 @@ typedef struct {
     bool grass_ok;
     uint8_t elev_prio[16];         /* sElevationToPriority from the Emerald ROM */
     FollowMood mood[FOLLOW_MOOD_SLOTS];
-    char mood_path[300];
+    char mood_path[ROM_PATH_LEN + 8];
     TalkPlayer talk;
     FollowerAmbient ambient;       /* idle actions and event bubbles, when no A-talk runs */
     CryPlayer cry;

@@ -180,6 +180,22 @@ TEST(cheat_file_headerless_kept_text_survives_two_saves) {
     remove("gba_cheat_headerless.cht");
 }
 
+/* A file with more cheats than the list holds must not lose the rest on save. */
+TEST(cheat_file_cheats_past_the_limit_survive_save) {
+    static char big[16384], text[32768];
+    size_t n = 0;
+    for (int i = 0; i < CHEAT_MAX_CHEATS + 3; i++)
+        n += (size_t)snprintf(big + n, sizeof(big) - n, "[CodeBreaker]\nCheat no %d\n82025838 03E7\n", i);
+    ASSERT_EQ(load(big), CHEAT_MAX_CHEATS);
+    ASSERT_EQ(skipped, 3);
+    ASSERT_TRUE(cheat_file_save(&eng, "gba_cheat_many.cht"));
+    ASSERT_TRUE(read_file("gba_cheat_many.cht", text, sizeof(text)) > 0);
+    remove("gba_cheat_many.cht");
+    char last[32];
+    snprintf(last, sizeof(last), "Cheat no %d", CHEAT_MAX_CHEATS + 2);
+    ASSERT_TRUE(strstr(text, last) != NULL);
+}
+
 void run_cheat_file_tests(void) {
     TEST_SUITE("cheat_file");
     RUN_TEST(cheat_file_load_documented_bare_name_format);
@@ -196,5 +212,6 @@ void run_cheat_file_tests(void) {
     RUN_TEST(cheat_file_save_writes_name_key);
     RUN_TEST(cheat_file_unparseable_blocks_survive_save);
     RUN_TEST(cheat_file_kept_overflow_refuses_save);
+    RUN_TEST(cheat_file_cheats_past_the_limit_survive_save);
     RUN_TEST(cheat_file_headerless_kept_text_survives_two_saves);
 }

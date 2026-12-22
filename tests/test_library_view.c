@@ -175,12 +175,22 @@ TEST(library_view_draws_in_bounds) {
     }
 }
 
+TEST(library_view_small_wheel_steps_add_up) {
+    static LibView v;
+    fill(&s_lib, 40, false);
+    memset(&v, 0, sizeof(v));
+    library_view_reset(&v, &s_lib, W, H);
+    for (int i = 0; i < 9; i++) library_view_wheel(&v, &s_lib, -0.125f);
+    ASSERT_EQ(v.scroll, 3);
+}
+
 void run_library_view_tests(void) {
     RUN_TEST(library_view_keys_move_and_scroll);
     RUN_TEST(library_view_no_banner_starts_on_first_row);
     RUN_TEST(library_view_type_to_find_wraps);
     RUN_TEST(library_view_clicks_buttons_rows_double_click);
     RUN_TEST(library_view_wheel_clamps);
+    RUN_TEST(library_view_small_wheel_steps_add_up);
     RUN_TEST(library_view_formats);
     RUN_TEST(library_view_draws_in_bounds);
 }

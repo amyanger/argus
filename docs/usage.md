@@ -72,7 +72,7 @@ Starting the emulator without a ROM opens the game library. It lists every `.gba
 | Enter, double-click, or **Play** | Start the selected game |
 | Cmd+O (macOS) / Ctrl+O | Open a single file |
 | Drop a `.gba` or `.zip` on the window | Start that file |
-| Esc | Quit |
+| Esc (twice) | Quit |
 
 The folder and the recently played list are kept in `library.txt` in the app's settings folder. Games Pokémon Companion supports get a **Companion** badge.
 
@@ -143,6 +143,7 @@ These are the default bindings. Change them in Settings under **Controls** (see 
 | F6 | Edit label of current save-state slot |
 | F7 | Open save-state slot picker |
 | F8 | Load state from current slot |
+| Shift+F8 | Undo the last state load |
 | 0–9 | Select save state slot |
 | Tab (hold) | Fast-forward |
 | `` ` `` | Toggle fast-forward: stays on until you press it again. The first time you hold Tab, a notice reminds you of this key |
@@ -154,11 +155,13 @@ These are the default bindings. Change them in Settings under **Controls** (see 
 | Ctrl+, (Cmd+, on macOS) | Open Settings |
 | F12 | Screenshot (saved next to ROM) |
 | F11 | Toggle fullscreen |
-| Escape | Quit (except on the Search page, where it clears and leaves the search box) |
+| Escape (twice within 3 seconds) | Quit (except on the Search page, where it clears and leaves the search box) |
 
 On macOS, F-keys need **fn** held (for example fn+F9) unless the keyboard is set to use them as standard function keys.
 
 In the F7 slot list, Up and Down pick a slot, Enter loads it, and Esc or F7 closes the list. F6 edits the label of the current slot once it has a save state: type the label, then Enter saves it and Esc cancels.
+
+Saving and loading states and taking screenshots also work while the game is paused. Loading a state and rewinding are blocked while a link cable session is connected.
 
 Most of these keys show a short notice at the top of the game when you press them. While the game is paused, fast-forwarding, rewinding or muted, or Overworld X-Ray is on, a small badge in the top left corner says so.
 

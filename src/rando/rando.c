@@ -1,4 +1,5 @@
 #include "rando/rando.h"
+#include "common.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -190,7 +191,7 @@ static bool rando_path(char* out, size_t n, const char* save_path) {
 }
 
 bool rando_load(const char* save_path, uint32_t* seed) {
-    char path[1024], line[64];
+    char path[ROM_PATH_LEN + 8], line[64];
     if (!rando_path(path, sizeof(path), save_path)) return false;
     FILE* f = fopen(path, "r");
     if (!f) return false;
@@ -200,7 +201,7 @@ bool rando_load(const char* save_path, uint32_t* seed) {
 }
 
 bool rando_store(const char* save_path, uint32_t seed) {
-    char path[1024], line[32];
+    char path[ROM_PATH_LEN + 8], line[32];
     if (!rando_path(path, sizeof(path), save_path)) return false;
     FILE* f = fopen(path, "w");
     if (!f) return false;
@@ -210,7 +211,7 @@ bool rando_store(const char* save_path, uint32_t seed) {
 }
 
 bool rando_clear(const char* save_path) {
-    char path[1024];
+    char path[ROM_PATH_LEN + 8];
     if (!rando_path(path, sizeof(path), save_path)) return false;
     return remove(path) == 0 || errno == ENOENT;
 }

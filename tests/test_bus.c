@@ -638,6 +638,33 @@ TEST(tm0_ignores_count_up_bit) {
     ASSERT_EQ(timer_cycles_until_irq(gba->timers), INT32_MAX);
 }
 
+TEST(timer_control_byte_write_starts_timer) {
+    GBA gba;
+    gba_init(&gba);
+    bus_write16(&gba.bus, 0x04000100, 0x1234);
+    bus_write8(&gba.bus, 0x04000102, 0x80);
+    ASSERT_TRUE(gba.timers[0].enabled);
+    ASSERT_EQ_HEX(gba.timers[0].counter, 0x1234);
+    bus_write8(&gba.bus, 0x04000102, 0x00);
+    ASSERT_TRUE(!gba.timers[0].enabled);
+    gba_destroy(&gba);
+}
+
+TEST(bios_of_wrong_size_is_rejected) {
+    GBA gba;
+    gba_init(&gba);
+    const char* path = "test_short_bios.bin";
+    FILE* f = fopen(path, "wb");
+    ASSERT_TRUE(f != NULL);
+    fputc(0x5A, f);
+    fclose(f);
+    ASSERT_TRUE(!bus_load_bios(&gba.bus, path));
+    remove(path);
+    ASSERT_TRUE(!gba.cpu.has_bios);
+    ASSERT_EQ(gba.bus.bios[0], 0);
+    gba_destroy(&gba);
+}
+
 void run_bus_tests(void) {
     TEST_SUITE("bus");
     RUN_TEST(ewram_write_read);
@@ -651,6 +678,8 @@ void run_bus_tests(void) {
     RUN_TEST(vram_8bit_obj_region_bitmap_mode_boundary);
     RUN_TEST(oam_8bit_ignored);
     RUN_TEST(vram_mirror);
+    RUN_TEST(timer_control_byte_write_starts_timer);
+    RUN_TEST(bios_of_wrong_size_is_rejected);
     RUN_TEST(bus_dispatches_siocnt_writes_to_sio);
     RUN_TEST(bus_dispatches_rcnt_writes_to_sio);
     RUN_TEST(waitcnt_default_rom_n_is_5);

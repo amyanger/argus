@@ -115,15 +115,13 @@ static void apu_mix_sample(APU* apu) {
         } else {
             sample = apu->ch3.wave_ram[byte_idx] >> 4;
         }
-        /* Volume shift: 0=mute, 1=100%, 2=50%, 3=25% */
-        switch (apu->ch3.volume_code) {
+        /* Force volume is 75% whatever the code; else 0=mute, 1=100%, 2=50%, 3=25% */
+        if (apu->ch3.force_volume) sample = (sample * 3) >> 2;
+        else switch (apu->ch3.volume_code) {
         case 0: sample = 0; break;
         case 1: break;
         case 2: sample >>= 1; break;
         case 3: sample >>= 2; break;
-        }
-        if (apu->ch3.force_volume) {
-            sample = (sample * 3) >> 2;
         }
         ch_out[2] = sample;
     }

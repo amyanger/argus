@@ -415,6 +415,7 @@ static void psg_write8(Bus* bus, uint32_t offset, uint8_t val) {
         apu->ch3.length_enable = BIT(val, 6);
         if (BIT(val, 7)) {
             wave_channel_trigger(&apu->ch3);
+            if (!BIT(bus->io_regs[0x70], 7)) apu->ch3.enabled = false; /* DAC off */
         }
         return;
     case 0x78:  /* SOUND4CNT_L low byte — length */
@@ -1069,6 +1070,8 @@ bool bus_load_bios(Bus* bus, const char* path) {
     if (read != BIOS_SIZE) {
         LOG_WARN("BIOS file size mismatch: expected %d, got %zu",
                  BIOS_SIZE, read);
+        memset(bus->bios, 0, BIOS_SIZE);
+        return false;
     }
 
     /* Mark CPU as having a real BIOS so SWI instructions go through
@@ -1491,6 +1494,11 @@ static void bus_write8_raw(Bus* bus, uint32_t addr, uint8_t val) {
 void bus_write8(Bus* bus, uint32_t addr, uint8_t val) {
     bus_charge_access(bus, addr, 1, false);
     bus_write8_raw(bus, addr, val);
+    /* Timer registers take effect on their high byte, so a byte store to the
+     * low one (where the enable bit is) rewrites the high byte as it was. */
+    if ((addr & ~0xEu) == 0x04000100) {
+        bus_write8_raw(bus, addr + 1, bus->io_regs[(addr & 0x3FF) + 1]);
+    }
 }
 
 void bus_write16(Bus* bus, uint32_t addr, uint16_t val) {

@@ -79,7 +79,12 @@ static void block_flush(CheatEngine* engine, Block* b, int32_t* loaded, uint32_t
     }
     const char* name = b->name[0] ? b->name : raw.name[0] ? raw.name : "Cheat";
     CheatDevice dev = b->has_device_key ? b->header : CHEAT_DEV_AUTO;
-    if (cheat_add_raw(engine, name, &raw, dev, b->override, b->enabled) >= 0) (*loaded)++;
+    if (cheat_add_raw(engine, name, &raw, dev, b->override, b->enabled) >= 0) {
+        (*loaded)++;
+    } else {   /* list full: keep the text so a save doesn't drop it */
+        (*skipped)++;
+        keep_block(engine, b);
+    }
 }
 
 int32_t cheat_file_load(CheatEngine* engine, const char* path, uint32_t* skipped) {

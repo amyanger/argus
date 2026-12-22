@@ -192,7 +192,8 @@ static bool obj_decode_line(const PPU* ppu, int32_t i, bool window_pass, int pri
     // Y coordinate: attr0 bits 7-0 (unsigned 0-255)
     // Values >= 160 are treated as negative (wrap around): y - 256
     int32_t sprite_y = BITS(attr0, 7, 0);
-    if (sprite_y >= 160) sprite_y -= 256;
+    // GBATEK: a 128-line sprite below Y=128 also wraps, showing at the top.
+    if (sprite_y >= 160 || (o->bbox_h == 128 && sprite_y > 128)) sprite_y -= 256;
 
     // Check if the sprite's bounding box intersects the scanline
     o->local_y = (int32_t)ppu->vcount - sprite_y;

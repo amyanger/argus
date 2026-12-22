@@ -180,7 +180,10 @@ LibAction library_view_click(LibView* v, const Library* lib, float x, float y, u
 
 LibAction library_view_wheel(LibView* v, const Library* lib, float notches) {
     int32_t before = v->scroll;
-    v->scroll -= (int32_t)(notches * 3.0f + (notches > 0 ? 0.5f : -0.5f));
+    v->wheel += notches * 3.0f;   /* trackpads send many small steps: keep the remainder */
+    int32_t rows = (int32_t)v->wheel;
+    v->wheel -= (float)rows;
+    v->scroll -= rows;
     int32_t sel = v->sel;
     v->sel = -1000;  /* scroll freely; the selection may leave the view */
     keep_visible(v, lib);

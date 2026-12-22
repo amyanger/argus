@@ -306,6 +306,26 @@ TEST(rewind_keeps_newest_frame_when_budget_tiny) {
     rewind_shutdown(&rb);
 }
 
+/* Snapshots hold no picture, so a step must redraw it or the screen freezes while rewinding. */
+TEST(rewind_step_redraws_the_picture) {
+    RewindBuffer rb;
+    rewind_init(&rb, 8, 0);
+    GBA gba;
+    gba_init(&gba);
+    gba.bus.palette_ram[0] = 0x1F;               /* red backdrop */
+    rewind_record_frame(&rb, &gba);
+    gba.bus.palette_ram[0] = 0x00;
+    gba.ppu.framebuffer[0] = 0x7C00;             /* the later frame on screen */
+    ASSERT_TRUE(rewind_begin(&rb));
+    ASSERT_TRUE(rewind_step(&rb, &gba));
+    ASSERT_EQ_HEX(gba.ppu.framebuffer[0], 0x001F);
+    ASSERT_EQ_HEX(gba.ppu.framebuffer[SCREEN_WIDTH * SCREEN_HEIGHT - 1], 0x001F);
+    ASSERT_EQ(gba.ppu.vcount, 0);
+    rewind_end(&rb);
+    gba_destroy(&gba);
+    rewind_shutdown(&rb);
+}
+
 void run_rewind_tests(void) {
     TEST_SUITE("rewind");
     RUN_TEST(lz4_roundtrip_smoke);
@@ -320,6 +340,7 @@ void run_rewind_tests(void) {
     RUN_TEST(rewind_evicts_oldest_when_over_byte_budget);
     RUN_TEST(rewind_step_releases_slot_memory);
     RUN_TEST(rewind_keeps_newest_frame_when_budget_tiny);
+    RUN_TEST(rewind_step_redraws_the_picture);
 }
 
 #else /* !ENABLE_REWIND */

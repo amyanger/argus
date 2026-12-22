@@ -977,6 +977,86 @@ TEST(extra_obj_respects_priority_and_window) {
 }
 
 /* Suite registration (called from test_runner.c). */
+/* Sprites are one layer: a second sprite underneath must not become the blend partner. */
+TEST(semi_transparent_sprite_over_sprite_blends_with_bg) {
+    GBA* gba = make_gba();
+    PPU* ppu = &gba->ppu;
+    ppu->dispcnt = (1u << 8) | (1u << 12);
+    setup_solid_bg(ppu, 0, 1, 0x7C00);           /* blue BG0 */
+    setup_solid_obj(ppu, 0, 0x001F);             /* red sprite, OAM 0 */
+    ppu->oam[1] = 0x04;                          /* semi-transparent */
+    ppu->oam[8 + 4] = 0x01;                      /* OAM 1: opaque, tile 1 ... */
+    ppu->oam[8 + 5] = 0x10;                      /* ... palette 1 = green */
+    ppu->palette_ram[0x200 + 34] = 0xE0;
+    ppu->palette_ram[0x200 + 35] = 0x03;
+    ppu->bldcnt = (1u << 8) | (1u << 12);        /* BG0 and OBJ are 2nd targets */
+    ppu->bldalpha = 8 | (8u << 8);
+    ppu_render_scanline(ppu);
+    ASSERT_EQ_HEX(ppu->framebuffer[0], 15 | (15u << 10));   /* half red, half blue */
+    free(gba);
+}
+
+TEST(double_size_128_tall_sprite_wraps_to_top) {
+    GBA* gba = make_gba();
+    PPU* ppu = &gba->ppu;
+    ppu->dispcnt = 1u << 12 | 1u << 6;
+    setup_affine_obj_fixture(ppu);
+    memset(&ppu->vram[0x10000], 0x11, 64 * 64 / 2);
+    ppu->oam[0] = 140; ppu->oam[1] = 0x03;       /* y=140, affine double-size */
+    ppu->oam[2] = 0;   ppu->oam[3] = 0xC0;       /* x=0, 64x64 */
+    ppu->vcount = 0;                             /* row 116 of 128: blank border */
+    ppu_render_scanline(ppu);
+    ASSERT_EQ_HEX(ppu->framebuffer[64], 0x7C00);
+    ppu->oam[0] = 180;                           /* control: wraps with or without the rule */
+    ppu_render_scanline(ppu);
+    ASSERT_EQ_HEX(ppu->framebuffer[64], 0x001F);
+    ppu->oam[0] = 158;                           /* row 98 at the top: border again, */
+    ppu->oam[30] = 0x80; ppu->oam[31] = 0;       /* unless zoomed 2x vertically */
+    ppu_render_scanline(ppu);
+    ASSERT_EQ_HEX(ppu->framebuffer[64], 0x001F);
+    free(gba);
+}
+
+TEST(bg_tiles_past_64k_are_transparent) {
+    GBA* gba = make_gba();
+    PPU* ppu = &gba->ppu;
+    ppu->dispcnt = 1u << 8;
+    ppu->bg_cnt[0] = (3u << 2) | (4u << 8);      /* tiles at 0xC000, map at 0x2000 */
+    ppu->vram[0x2001] = 0x02;                    /* tile 512 = 0x10000, OBJ VRAM */
+    memset(&ppu->vram[0x10000], 0x11, 32);
+    ppu->palette_ram[2] = 0x1F;
+    ppu_render_scanline(ppu);
+    ASSERT_EQ_HEX(ppu->framebuffer[0], 0);
+    free(gba);
+}
+
+/* The renderer looks a tile up once: flips, scroll and palettes still change per tile. */
+TEST(bg_tile_lookup_follows_scroll_and_flip) {
+    GBA* gba = make_gba();
+    PPU* ppu = &gba->ppu;
+    ppu->dispcnt = 1u << 8;
+    ppu->bg_cnt[0] = 31u << 8;
+    ppu->vram[32] = 0x21;                        /* tile 1, row 0: pixels 1,2,0,... */
+    uint8_t* map = &ppu->vram[0xF800];
+    map[0] = 1;                                  /* plain */
+    map[2] = 1; map[3] = 0x04 | 0x10;            /* h-flipped, palette 1 */
+    map[62] = 1;                                 /* column 31, reached by wrapping */
+    ppu->palette_ram[2] = 0x01; ppu->palette_ram[4] = 0x02;
+    ppu->palette_ram[34] = 0x03; ppu->palette_ram[36] = 0x04;
+    ppu->bg_hofs[0] = 254;                       /* screen x = map x + 2 */
+    ppu_render_scanline(ppu);
+    ASSERT_EQ(ppu->framebuffer[2], 1);
+    ASSERT_EQ(ppu->framebuffer[3], 2);
+    ASSERT_EQ(ppu->framebuffer[4], 0);
+    ASSERT_EQ(ppu->framebuffer[16], 4);
+    ASSERT_EQ(ppu->framebuffer[17], 3);
+    ppu->bg_hofs[0] = 248;
+    ppu_render_scanline(ppu);
+    ASSERT_EQ(ppu->framebuffer[0], 1);           /* column 31 */
+    ASSERT_EQ(ppu->framebuffer[8], 1);           /* wrapped to column 0 */
+    free(gba);
+}
+
 void run_ppu_tests(void) {
     TEST_SUITE("ppu");
     RUN_TEST(vcount_wraps_to_zero_after_full_frame);
@@ -1019,4 +1099,8 @@ void run_ppu_tests(void) {
     RUN_TEST(extra_obj_draws_and_masks);
     RUN_TEST(extra_obj_slot_orders_against_oam);
     RUN_TEST(extra_obj_respects_priority_and_window);
+    RUN_TEST(semi_transparent_sprite_over_sprite_blends_with_bg);
+    RUN_TEST(double_size_128_tall_sprite_wraps_to_top);
+    RUN_TEST(bg_tiles_past_64k_are_transparent);
+    RUN_TEST(bg_tile_lookup_follows_scroll_and_flip);
 }

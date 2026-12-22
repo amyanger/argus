@@ -272,6 +272,20 @@ TEST(master_disabled_samples_are_counted) {
     free(gba);
 }
 
+TEST(wave_channel_needs_dac_on) {
+    GBA* gba = make_gba();
+    Bus* bus = &gba->bus;
+    APU* apu = &gba->apu;
+    apu->soundcnt_x = 0x80;
+    bus_write8(bus, 0x04000075, 0x80);           /* trigger with the DAC off */
+    ASSERT_TRUE(!apu->ch3.enabled);
+    bus_write8(bus, 0x04000070, 0x80);
+    bus_write8(bus, 0x04000075, 0x80);
+    ASSERT_TRUE(apu->ch3.enabled);
+    gba_destroy(gba);
+    free(gba);
+}
+
 void run_apu_tests(void) {
     TEST_SUITE("apu");
     RUN_TEST(fifo_full_write_drops_incoming_word);
@@ -284,4 +298,5 @@ void run_apu_tests(void) {
     RUN_TEST(fifo_omit_silences_fifos_and_counts_samples);
     RUN_TEST(master_disabled_samples_are_counted);
     RUN_TEST(psg_register_writes);
+    RUN_TEST(wave_channel_needs_dac_on);
 }

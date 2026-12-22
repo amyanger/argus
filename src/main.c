@@ -282,7 +282,7 @@ static void card_tick(Frontend* fe, GBA* gba) {
     bool has_mvp = run_session_mvp_key(&s_run, &mvp);
     int ace = trainer_card_pick_ace(&cur, sel, has_mvp ? &mvp : NULL);
     CardStyle style = (CardStyle)(fe->card_requested - 1);
-    char path[512], desktop[512];
+    char path[ROM_PATH_LEN + 64], desktop[512];
     time_t now = time(NULL);
 #ifdef _WIN32
     const char* home = getenv("USERPROFILE");
@@ -416,6 +416,109 @@ static void render_with_overlay(Frontend* fe, GBA* gba) {
     frontend_present_frame(fe, follower_composite(fe, gba));
 }
 
+/* Writes a pending in-game save now, before a state load or rewind swaps in an older
+ * save chip. False (with a toast) when it couldn't be written. */
+static bool flush_game_save(Frontend* fe, GBA* gba) {
+    if (!gba->cart.save_dirty || cartridge_save_to_file(&gba->cart) != CART_FLUSH_FAILED) return true;
+    frontend_toast(fe, TOAST_ERROR, "Game save failed", "Progress may not be on disk");
+    return false;
+}
+
+static void autosave_tick(Frontend* fe, GBA* gba) {
+    static bool reported;
+    CartFlushResult flush = cartridge_save_tick(&gba->cart, time(NULL));
+    if (toast_failure_edge(&reported, flush != CART_FLUSH_NONE, flush == CART_FLUSH_OK))
+        frontend_toast(fe, TOAST_ERROR, "Game save failed", "Progress may not be on disk");
+}
+
+/* The machine jumped to another moment: drop everything that tracked the old one. */
+static void after_state_load(Frontend* fe, GBA* gba) {
+    frontend_audio_stop(fe, &gba->apu);
+    overworld_feed_clear(&s_ow);
+    berry_alerts_rebase(&fe->berry_watch);
+    daycare_alerts_rebase(&fe->daycare_watch);
+    game_daycare_forget(&s_game);
+    frontend_hq_reset(fe);
+    frontend_follower_reset(fe, gba);
+    hunt_session_discontinuity(&s_hunt);
+#ifdef ENABLE_REWIND
+    rewind_clear(&gba->rewind);   // past is no longer valid
+#endif
+}
+
+/* F5, F8, Shift+F8 and F12, served between frames, paused or not. */
+static void serve_state_requests(Frontend* fe, GBA* gba) {
+    static uint8_t* undo;      /* the moment before the last load */
+    static size_t undo_size;
+    char path[ROM_PATH_LEN + 64], detail[16];
+    savestate_slot_path(fe->rom_path, fe->savestate_slot, path, sizeof(path));
+    snprintf(detail, sizeof(detail), "Slot %d", (int)fe->savestate_slot);
+
+    if (fe->save_requested) {
+        fe->save_requested = false;
+        SaveStateResult res = savestate_save(gba, path);
+        if (res == SS_OK) {
+            LOG_INFO("State saved to slot %d", fe->savestate_slot);
+            frontend_toast(fe, TOAST_OK, "State saved", detail);
+        } else {
+            LOG_ERROR("Failed to save state (error %d)", res);
+            frontend_toast(fe, TOAST_ERROR, "Couldn't save state", toast_savestate_error(res));
+        }
+    }
+    if ((fe->load_requested || fe->undo_load_requested) && fe->link_active) {
+        fe->load_requested = fe->undo_load_requested = false;
+        frontend_toast(fe, TOAST_WARN, "Can't load states while linked", NULL);
+    }
+    if (fe->load_requested) {
+        fe->load_requested = false;
+        uint8_t* before = NULL;
+        size_t before_size = 0;
+        if (flush_game_save(fe, gba)) {
+            if (savestate_save_to_buffer(gba, &before, &before_size) != SS_OK) before = NULL;
+            SaveStateResult res = savestate_load(gba, path);
+            if (res == SS_OK) {
+                LOG_INFO("State loaded from slot %d", fe->savestate_slot);
+                frontend_toast(fe, TOAST_OK, "State loaded", before ? "Shift+F8 to undo" : detail);
+                after_state_load(fe, gba);
+                free(undo);
+                undo = before;
+                undo_size = before_size;
+            } else {
+                free(before);
+                LOG_ERROR("Failed to load state (error %d)", res);
+                if (res == SS_ERR_FILE_OPEN) {
+                    char title[32];
+                    snprintf(title, sizeof(title), "Slot %d is empty", (int)fe->savestate_slot);
+                    frontend_toast(fe, TOAST_ERROR, title, NULL);
+                } else {
+                    frontend_toast(fe, TOAST_ERROR, "Couldn't load state", toast_savestate_error(res));
+                }
+            }
+        }
+    }
+    if (fe->undo_load_requested) {
+        fe->undo_load_requested = false;
+        if (!undo) {
+            frontend_toast(fe, TOAST_INFO, "No state load to undo", NULL);
+        } else if (flush_game_save(fe, gba) && savestate_load_from_buffer(gba, undo, undo_size) == SS_OK) {
+            after_state_load(fe, gba);
+            free(undo);
+            undo = NULL;
+            frontend_toast(fe, TOAST_OK, "State load undone", NULL);
+        }
+    }
+    if (fe->screenshot_requested) {
+        fe->screenshot_requested = false;
+        screenshot_path(fe->rom_path, time(NULL), path, sizeof(path));
+        if (screenshot_save(gba->ppu.framebuffer, path)) {
+            LOG_INFO("Screenshot saved: %s", path);
+            frontend_toast(fe, TOAST_OK, "Screenshot saved", path_base(path));
+        } else {
+            frontend_toast(fe, TOAST_ERROR, "Couldn't save screenshot", NULL);
+        }
+    }
+}
+
 static void print_usage(const char* prog) {
     printf("Usage: %s [rom.gba] [options]\n", prog);
     printf("Without a ROM the game library opens.\n");
@@ -482,6 +585,10 @@ int main(int argc, char* argv[]) {
 
     /* No ROM argument (a double-click, or a launcher passing only options) opens the library. */
     static char picked_rom[1024];
+    if (argc == 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
+        print_usage(argv[0]);
+        return 0;
+    }
     const char* rom_path = argc >= 2 && strncmp(argv[1], "--", 2) != 0 ? argv[1] : NULL;
     bool no_rom = rom_path == NULL;
     /* No terminal to read stderr: report failures in a dialog instead. */
@@ -916,7 +1023,7 @@ int main(int argc, char* argv[]) {
             s_rando_seed = rando_seed_cli;
         } else if (gba.cart.save_path[0]) {
             s_rando_on = rando_load(gba.cart.save_path, &s_rando_seed);
-            char rp[300];
+            char rp[ROM_PATH_LEN + 8];
             snprintf(rp, sizeof(rp), "%s%s", gba.cart.save_path, RANDO_FILE_EXT);
             s_rando_bad = !s_rando_on && file_exists(rp);
         }
@@ -1257,6 +1364,8 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    frontend_find_controller(&fe);   // one plugged in while the library was open
+
     int rom_path_len = snprintf(fe.rom_path, sizeof(fe.rom_path), "%s", rom_path);
     if (rom_path_len < 0 || (size_t)rom_path_len >= sizeof(fe.rom_path)) {
         // Slot and screenshot names would be built from a cut-off path, so leave them off.
@@ -1350,6 +1459,8 @@ int main(int argc, char* argv[]) {
     } else if (s_rando_bad) {
         frontend_toast(&fe, TOAST_WARN, "Randomizer file not read", NULL);
     }
+    if (gba.cart.save_type != SAVE_NONE && !gba.cart.save_path[0])
+        frontend_toast(&fe, TOAST_ERROR, "Saving is off", "Can't open the save file, or path too long");
     if (s_game.support == GAME_SUPPORT_MODIFIED || s_game.support == GAME_SUPPORT_OTHER_REVISION)
         frontend_toast(&fe, TOAST_WARN, "Pok\xC3\xA9mon Companion is off",
                        s_game.support == GAME_SUPPORT_MODIFIED ? "ROM hack not supported"
@@ -1391,10 +1502,10 @@ int main(int argc, char* argv[]) {
 
     // Main loop
     bool prev_paused = false;
-    bool save_fail_reported = false;
     while (fe.running && gba.running) {
         frontend_poll_input(&fe, &gba);
         if (fe.card_requested) card_tick(&fe, &gba);
+        serve_state_requests(&fe, &gba);
 
         // Pause: skip emulation, keep window responsive, mute audio.
         bool now_paused = frontend_is_paused(&fe);
@@ -1415,12 +1526,9 @@ int main(int argc, char* argv[]) {
                 follower_post_frame(&gba, &fe);
                 if (gba.frame_complete) {
                     nuz_tick(&gba, &s_nuz);
-                    CartFlushResult flush = cartridge_save_tick(&gba.cart, time(NULL));
-                    if (toast_failure_edge(&save_fail_reported, flush != CART_FLUSH_NONE,
-                                           flush == CART_FLUSH_OK))
-                        frontend_toast(&fe, TOAST_ERROR, "Game save failed", "Progress may not be on disk");
                 }
             }
+            autosave_tick(&fe, &gba);
             render_with_overlay(&fe, &gba);
 #ifdef ENABLE_XRAY
             xray_render(&s_xray_state, &gba);
@@ -1430,62 +1538,14 @@ int main(int argc, char* argv[]) {
             continue;
         }
 
-        // Save state handling (at frame boundary)
-        if (fe.save_requested || fe.load_requested) {
-            char ss_path[512];
-            savestate_slot_path(fe.rom_path, fe.savestate_slot,
-                                ss_path, sizeof(ss_path));
-            char slot_detail[16];
-            snprintf(slot_detail, sizeof(slot_detail), "Slot %d", (int)fe.savestate_slot);
-            if (fe.save_requested) {
-                fe.save_requested = false;
-                SaveStateResult res = savestate_save(&gba, ss_path);
-                if (res == SS_OK) {
-                    LOG_INFO("State saved to slot %d", fe.savestate_slot);
-                    frontend_toast(&fe, TOAST_OK, "State saved", slot_detail);
-                } else {
-                    LOG_ERROR("Failed to save state (error %d)", res);
-                    frontend_toast(&fe, TOAST_ERROR, "Couldn't save state", toast_savestate_error(res));
-                }
-            }
-            if (fe.load_requested) {
-                fe.load_requested = false;
-                SaveStateResult res = savestate_load(&gba, ss_path);
-                if (res == SS_OK) {
-                    LOG_INFO("State loaded from slot %d", fe.savestate_slot);
-                    frontend_toast(&fe, TOAST_OK, "State loaded", slot_detail);
-                    frontend_audio_stop(&fe, &gba.apu);
-                    overworld_feed_clear(&s_ow);
-                    berry_alerts_rebase(&fe.berry_watch);
-                    daycare_alerts_rebase(&fe.daycare_watch);
-                    game_daycare_forget(&s_game);
-                    frontend_hq_reset(&fe);
-                    frontend_follower_reset(&fe, &gba);
-                    hunt_session_discontinuity(&s_hunt);
 #ifdef ENABLE_REWIND
-                    rewind_clear(&gba.rewind);   // past is no longer valid
-#endif
-                } else {
-                    LOG_ERROR("Failed to load state (error %d)", res);
-                    if (res == SS_ERR_FILE_OPEN) {
-                        char title[32];
-                        snprintf(title, sizeof(title), "Slot %d is empty", (int)fe.savestate_slot);
-                        frontend_toast(&fe, TOAST_ERROR, title, NULL);
-                    } else {
-                        frontend_toast(&fe, TOAST_ERROR, "Couldn't load state",
-                                       toast_savestate_error(res));
-                    }
-                }
-            }
-        }
-
-#ifdef ENABLE_REWIND
-        bool rewind_active_now = fe.rewind_hold && rewind_depth(&gba.rewind) > 0;
+        static bool prev_rewind = false;
+        // Once started it lasts until release, so the oldest frame stays frozen.
+        bool rewind_active_now = fe.rewind_hold && (prev_rewind || rewind_depth(&gba.rewind) > 0);
         toast_set_badge(&fe.toasts, BADGE_REWIND, rewind_active_now);
 
         // Detect transitions OUT of rewind (cleanup audio + APU state)
         {
-            static bool prev_rewind = false;
             if (prev_rewind && !rewind_active_now) {
                 rewind_end(&gba.rewind);
                 frontend_audio_stop(&fe, &gba.apu);
@@ -1494,6 +1554,7 @@ int main(int argc, char* argv[]) {
             }
             // Detect transitions INTO rewind
             if (!prev_rewind && rewind_active_now) {
+                flush_game_save(&fe, &gba);
                 rewind_begin(&gba.rewind);
                 frontend_audio_stop(&fe, &gba.apu);
             }
@@ -1502,17 +1563,17 @@ int main(int argc, char* argv[]) {
 
         if (rewind_active_now) {
             // Reverse playback: pop one frame back, render, no audio.
-            if (!rewind_step(&gba.rewind, &gba)) {
-                // Hit oldest frame — freeze on screen until release.
+            // At the oldest frame there is nothing to pop: freeze until release.
+            if (rewind_step(&gba.rewind, &gba)) {
+                overworld_feed_clear(&s_ow);
+                berry_alerts_rebase(&fe.berry_watch);
+                daycare_alerts_rebase(&fe.daycare_watch);
+                game_daycare_forget(&s_game);
+                frontend_follower_reset(&fe, &gba);
+                s_rewinding = true;
+                nuz_tick(&gba, &s_nuz);
+                s_rewinding = false;
             }
-            overworld_feed_clear(&s_ow);
-            berry_alerts_rebase(&fe.berry_watch);
-            daycare_alerts_rebase(&fe.daycare_watch);
-            game_daycare_forget(&s_game);
-            frontend_follower_reset(&fe, &gba);
-            s_rewinding = true;
-            nuz_tick(&gba, &s_nuz);
-            s_rewinding = false;
             render_with_overlay(&fe, &gba);
 #ifdef ENABLE_XRAY
             xray_render(&s_xray_state, &gba);
@@ -1534,10 +1595,7 @@ int main(int argc, char* argv[]) {
             nuz_tick(&gba, &s_nuz);
             berry_tick(&fe, &gba);
             daycare_tick(&fe, &gba);
-            CartFlushResult flush = cartridge_save_tick(&gba.cart, time(NULL));
-            if (toast_failure_edge(&save_fail_reported, flush != CART_FLUSH_NONE,
-                                   flush == CART_FLUSH_OK))
-                frontend_toast(&fe, TOAST_ERROR, "Game save failed", "Progress may not be on disk");
+            autosave_tick(&fe, &gba);
             bool ff_active = fe.ff_hold || fe.ff_toggle;
 
             // Clean up audio when fast-forward ends
@@ -1574,18 +1632,6 @@ int main(int argc, char* argv[]) {
 #endif
                 frontend_frame_sync(&fe);
             }
-
-            if (fe.screenshot_requested) {
-                fe.screenshot_requested = false;
-                char shot_path[512];
-                screenshot_path(fe.rom_path, time(NULL), shot_path, sizeof(shot_path));
-                if (screenshot_save(gba.ppu.framebuffer, shot_path)) {
-                    LOG_INFO("Screenshot saved: %s", shot_path);
-                    frontend_toast(&fe, TOAST_OK, "Screenshot saved", path_base(shot_path));
-                } else {
-                    frontend_toast(&fe, TOAST_ERROR, "Couldn't save screenshot", NULL);
-                }
-            }
         }
     }
 
@@ -1593,7 +1639,8 @@ int main(int argc, char* argv[]) {
     trace_shutdown();
     /* Only when the game changed it: a loaded savestate or rewind swaps in an
      * older save chip, and writing that would roll back the newest in-game save. */
-    if (gba.cart.save_dirty) cartridge_save_to_file(&gba.cart);
+    if (gba.cart.save_dirty && cartridge_save_to_file(&gba.cart) == CART_FLUSH_FAILED && no_terminal)
+        rom_picker_alert("Your last in-game save couldn't be written to disk.");
     if (fe.follower.enabled) follower_mood_save(&fe.follower);   /* level-up and faint changes since the last talk */
 #ifdef ENABLE_XRAY
     xray_destroy(&s_xray_state);

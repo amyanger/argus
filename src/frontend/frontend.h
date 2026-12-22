@@ -122,14 +122,16 @@ typedef struct Frontend {
 
     int scale;
     bool running;
+    uint32_t quit_armed_ms;    // first Esc press; a second one soon after quits
 
     // Save state
     int32_t savestate_slot;    // Current slot (0-9), default 0
     bool save_requested;
     bool load_requested;
+    bool undo_load_requested;  // Shift+F8: back to the moment before the last load
     bool screenshot_requested; // F12 — captured at next frame boundary
     uint8_t card_requested;    /* C / Shift+C: 0 none, else 1 + CardStyle; served at the next loop pass, even while paused */
-    char rom_path[256];        // Copy of ROM path for building slot filenames
+    char rom_path[ROM_PATH_LEN];        // Copy of ROM path for building slot filenames
 
     // Fast-forward
     bool ff_hold;            // true while Tab is held
@@ -186,6 +188,8 @@ void frontend_set_hints(void);
 bool frontend_init(Frontend* fe, int scale);
 void frontend_destroy(Frontend* fe);
 void frontend_apply_layout(Frontend* fe);
+/* Opens the first controller found when none is open. */
+void frontend_find_controller(Frontend* fe);
 void frontend_present_frame(Frontend* fe, uint16_t* framebuffer);
 void frontend_poll_input(Frontend* fe, GBA* gba);
 /* Writes the combined held masks into KEYINPUT. */

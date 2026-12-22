@@ -45,6 +45,7 @@
 #define FRAME_CYCLES 280896 // 228 * 1232
 
 // Screen dimensions
+#define ROM_PATH_LEN 1024   // ROM and save paths; files named after them need a little more
 #define SCREEN_WIDTH 240
 #define SCREEN_HEIGHT 160
 

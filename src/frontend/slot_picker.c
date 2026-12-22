@@ -28,7 +28,7 @@ bool slot_picker_is_open(const Frontend* fe) {
 
 static void refresh_labels(Frontend* fe) {
     SlotPicker* p = &fe->slot_picker;
-    char path[512];
+    char path[ROM_PATH_LEN + 16];
     for (int i = 0; i < SLOT_PICKER_NUM_SLOTS; i++) {
         savestate_slot_path(fe->rom_path, i, path, sizeof(path));
         struct stat st;
@@ -61,7 +61,7 @@ void slot_picker_open_list(Frontend* fe) {
 void slot_picker_open_label_edit(Frontend* fe) {
     if (!fe) return;
     SlotPicker* p = &fe->slot_picker;
-    char path[512];
+    char path[ROM_PATH_LEN + 16];
     savestate_slot_path(fe->rom_path, fe->savestate_slot,
                         path, sizeof(path));
     struct stat st;
@@ -107,7 +107,7 @@ void slot_picker_close(Frontend* fe) {
 static bool commit_label(Frontend* fe, GBA* gba) {
     (void)gba; /* no longer needed */
     SlotPicker* p = &fe->slot_picker;
-    char path[512];
+    char path[ROM_PATH_LEN + 16];
     savestate_slot_path(fe->rom_path, p->edit_slot, path, sizeof(path));
 
     /* Read the file. */

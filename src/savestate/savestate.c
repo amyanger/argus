@@ -1253,6 +1253,8 @@ static SaveStateResult load_from_buffer(GBA* gba, const uint8_t* buf, size_t siz
     gba->sio.interrupts = &gba->interrupts;
     gba->sio.peer = NULL;
 
+    ppu_redraw_frame(&gba->ppu);
+
     return SS_OK;
 }
 
@@ -1268,7 +1270,7 @@ SaveStateResult savestate_restore_snapshot(GBA* gba, const uint8_t* buf, size_t 
  * atomic, so a crash/disk-full mid-write leaves any previous file at
  * 'path' intact instead of truncated. */
 SaveStateResult savestate_write_file_atomic(const char* path, const uint8_t* buf, size_t size) {
-    char tmp_path[600];
+    char tmp_path[ROM_PATH_LEN + 24];
     int n = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
     if (n < 0 || (size_t)n >= sizeof(tmp_path)) {
         LOG_ERROR("Save state: path too long: '%s'", path);

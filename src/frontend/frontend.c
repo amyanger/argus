@@ -42,6 +42,22 @@ void frontend_set_hints(void) {
 #endif
 }
 
+void frontend_find_controller(Frontend* fe) {
+    if (fe->controller) return;
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        if (SDL_IsGameController(i)) {
+            fe->controller = SDL_GameControllerOpen(i);
+            if (fe->controller) {
+                LOG_INFO("Controller connected: %s",
+                         SDL_GameControllerName(fe->controller));
+                frontend_toast(fe, TOAST_INFO, "Controller connected",
+                               SDL_GameControllerName(fe->controller));
+                break;
+            }
+        }
+    }
+}
+
 bool frontend_init(Frontend* fe, int scale) {
     memset(fe, 0, sizeof(*fe));
     berry_alerts_reset(&fe->berry_watch);
@@ -150,24 +166,15 @@ bool frontend_init(Frontend* fe, int scale) {
     if (fe->settings_event != (uint32_t)-1) macos_menu_install_settings(fe->settings_event);
 
     fe->controller = NULL;
-    for (int i = 0; i < SDL_NumJoysticks(); i++) {
-        if (SDL_IsGameController(i)) {
-            fe->controller = SDL_GameControllerOpen(i);
-            if (fe->controller) {
-                LOG_INFO("Controller connected: %s",
-                         SDL_GameControllerName(fe->controller));
-                frontend_toast(fe, TOAST_INFO, "Controller connected",
-                               SDL_GameControllerName(fe->controller));
-                break;
-            }
-        }
-    }
+    frontend_find_controller(fe);
 
     LOG_INFO("Frontend initialized (%dx scale)", scale);
     return true;
 }
 
 /* Fills the density and display fields of a layout input for the window's current display. */
+#define QUIT_ARM_MS 3000u
+
 static void frontend_measure(Frontend* fe, LayoutInput* in) {
     int win_w = 0, win_h = 0, out_w = 0, out_h = 0;
     SDL_GetWindowSize(fe->window, &win_w, &win_h);
@@ -1287,13 +1294,19 @@ void frontend_poll_input(Frontend* fe, GBA* gba) {
                 frontend_apply_input(fe, gba);
             }
 
-            // Escape to quit
+            // Escape twice to quit
             /* Not on repeat: a held Esc that just closed Settings must not quit. Never
              * on the Search page, where Esc clears and leaves the box. */
             if (event.key.keysym.scancode == SDL_SCANCODE_ESCAPE && !event.key.repeat &&
                 !frontend_search_shown(fe)) {
-                fe->running = false;
-                gba->running = false;
+                uint32_t now = SDL_GetTicks();
+                if (fe->quit_armed_ms && now - fe->quit_armed_ms <= QUIT_ARM_MS) {
+                    fe->running = false;
+                    gba->running = false;
+                } else {
+                    fe->quit_armed_ms = now ? now : 1;
+                    frontend_toast_keyed(fe, "quit", TOAST_INFO, "Press Esc again to quit", NULL);
+                }
             }
 
 #ifdef ENABLE_XRAY
@@ -1408,7 +1421,7 @@ void frontend_poll_input(Frontend* fe, GBA* gba) {
             }
 
             // Save state hotkeys
-            if (has_rom_path && scan == SDL_SCANCODE_F5) {
+            if (has_rom_path && scan == SDL_SCANCODE_F5 && !event.key.repeat) {
                 fe->save_requested = true;
             }
             /* The picker swallows key-ups, so release held keys on open. */
@@ -1420,8 +1433,9 @@ void frontend_poll_input(Frontend* fe, GBA* gba) {
                 release_gba_keys(fe, gba);
                 slot_picker_open_list(fe);
             }
-            if (has_rom_path && scan == SDL_SCANCODE_F8) {
-                fe->load_requested = true;
+            if (has_rom_path && scan == SDL_SCANCODE_F8 && !event.key.repeat) {
+                if (event.key.keysym.mod & KMOD_SHIFT) fe->undo_load_requested = true;
+                else fe->load_requested = true;
             }
 
             // Screenshot hotkey
@@ -1471,7 +1485,9 @@ void frontend_poll_input(Frontend* fe, GBA* gba) {
             }
 #ifdef ENABLE_REWIND
             if (event.key.keysym.scancode == SDL_SCANCODE_BACKSPACE) {
-                fe->rewind_hold = true;
+                if (!fe->link_active) fe->rewind_hold = true;
+                else if (!event.key.repeat)
+                    frontend_toast(fe, TOAST_WARN, "Can't rewind while linked", NULL);
             }
 #endif
             if (event.key.keysym.scancode == SDL_SCANCODE_F11 &&
@@ -1563,6 +1579,7 @@ void frontend_poll_input(Frontend* fe, GBA* gba) {
                 fe->lt_down = false;
                 fe->rt_down = false;
                 frontend_apply_input(fe, gba);
+                frontend_find_controller(fe);   /* a second pad takes over */
             }
             break;
 

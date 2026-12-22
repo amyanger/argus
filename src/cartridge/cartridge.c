@@ -8,6 +8,8 @@
 
 #include "fileio.h"
 
+#include <errno.h>
+
 #define RTC_TRAILER_MAGIC "GRTC"
 #define RTC_TRAILER_VERSION 1u
 #define RTC_TRAILER_SIZE 16
@@ -414,10 +416,10 @@ void cartridge_write8(Cartridge* cart, uint32_t addr, uint8_t val) {
             break;
         case SAVE_FLASH64:
         case SAVE_FLASH128:
-            /* Flash command bytes also pass through here; debounce
-             * coalesces them into a single disk write. */
-            flash_write(&cart->flash, offset, val);
-            cart->save_dirty = true;
+            /* Only real changes count: games send command bytes just to read
+             * the chip, and a flush then would write a loaded savestate's
+             * older chip over a newer .sav. */
+            if (flash_write(&cart->flash, offset, val)) cart->save_dirty = true;
             break;
         default:
             break;
@@ -508,7 +510,13 @@ void cartridge_load_save_file(Cartridge* cart) {
     if (cart->save_path[0] == '\0') return;
 
     FILE* f = fopen(cart->save_path, "rb");
-    if (!f) return; // No save file yet, that's fine
+    if (!f) {
+        if (errno == ENOENT) return; // No save file yet, that's fine
+        /* It exists but can't be read: never replace it with a blank chip. */
+        LOG_ERROR("Cannot read save file %s; saving disabled", cart->save_path);
+        cart->save_path[0] = '\0';
+        return;
+    }
 
     size_t payload = payload_size_for(cart);
     if (payload == 0) { fclose(f); return; }
@@ -534,9 +542,9 @@ void cartridge_load_save_file(Cartridge* cart) {
         break;
     }
     if (got != to_read) {
-        LOG_WARN("Short read on save file %s (%zu of %zu bytes) — "
-                 "save data may be incomplete",
-                 cart->save_path, got, to_read);
+        LOG_ERROR("Short read on save file %s (%zu of %zu bytes); saving disabled",
+                  cart->save_path, got, to_read);
+        cart->save_path[0] = '\0';
     }
 
     cart->rtc.offset_secs = 0;

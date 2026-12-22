@@ -98,8 +98,12 @@ typedef struct PPU PPU;
 static inline bool ppu_push_pixel(PPU* ppu, uint32_t x, uint16_t color,
                                   uint8_t layer) {
     if (!BIT(ppu->win_mask[x], layer)) return false;
-    ppu->second_pixel[x] = ppu->scanline_buffer[x];
-    ppu->second_layer[x] = ppu->top_layer[x];
+    // Sprites form one layer: an OBJ over an OBJ replaces it, so only the
+    // top-most one blends, and with the layer below both (GBATEK).
+    if (layer != 4 || ppu->top_layer[x] != 4) {
+        ppu->second_pixel[x] = ppu->scanline_buffer[x];
+        ppu->second_layer[x] = ppu->top_layer[x];
+    }
     ppu->scanline_buffer[x] = color;
     ppu->top_layer[x] = layer;
     return true;
@@ -107,6 +111,9 @@ static inline bool ppu_push_pixel(PPU* ppu, uint32_t x, uint16_t color,
 
 void ppu_init(PPU* ppu);
 void ppu_render_scanline(PPU* ppu);
+/* Redraws the whole framebuffer from the current registers and VRAM: savestates
+ * and rewind snapshots don't hold the picture. */
+void ppu_redraw_frame(PPU* ppu);
 void ppu_set_hblank(PPU* ppu, bool active);
 void ppu_set_vblank(PPU* ppu, bool active);
 void ppu_increment_vcount(PPU* ppu);

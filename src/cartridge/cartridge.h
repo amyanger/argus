@@ -121,17 +121,17 @@ struct Cartridge {
     char game_code[5];
 
     // Save file path
-    char save_path[256];
+    char save_path[ROM_PATH_LEN];
 
     // What per-game files are named after: the patch when one was applied, else the ROM.
-    char id_path[1024];
+    char id_path[ROM_PATH_LEN];
     bool patched;
     uint32_t patch_status;  // ROM_PATCH_* result of the last load
     bool zipped;            // the ROM was unpacked from a zip
     uint32_t zip_status;    // ROM_ZIP_* result of the last load
 
     // Autosave bookkeeping
-    bool   save_dirty;       // set by cartridge_write8 when save region changes
+    bool   save_dirty;       // the game changed the save chip since the last flush
     time_t last_save_flush;  // wall clock of most recent flush attempt
 };
 typedef struct Cartridge Cartridge;

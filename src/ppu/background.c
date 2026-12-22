@@ -59,6 +59,14 @@ void ppu_render_bg_regular(PPU* ppu, int bg_index) {
         bg_h_size = BITS(ppu->mosaic, 3, 0) + 1;
     }
 
+    // The map entry only changes every 8 pixels, so look it up once per tile.
+    uint32_t cur_col = UINT32_MAX;  // tile column the values below belong to
+    const uint8_t* row = NULL;      // tile's pixel row: 4 bytes (4bpp) or 8 (8bpp)
+    uint32_t row_bytes = color_mode ? 8 : 4;
+    uint32_t h_flip = 0;
+    uint32_t pal_base = 0;          // sub-palette start (4bpp only)
+    bool row_empty = false;
+
     for (uint32_t screen_x = 0; screen_x < SCREEN_WIDTH; screen_x++) {
         // Apply horizontal mosaic: snap X to the leftmost pixel in the block
         uint32_t fetch_x = screen_x;
@@ -73,77 +81,51 @@ void ppu_render_bg_regular(PPU* ppu, int bg_index) {
         uint32_t tile_col = map_x / 8;
         uint32_t pixel_x  = map_x % 8;
 
-        // Determine which screen block this tile falls in.
-        // Each screen block is 32x32 tiles. For maps wider/taller than 256px,
-        // multiple screen blocks are arranged in a grid.
-        uint32_t sbb_x = tile_col / 32;  // 0 or 1 if map is 512 wide
-        uint32_t sbb_y = tile_row / 32;  // 0 or 1 if map is 512 tall
-        uint32_t block_offset = sbb_y * sbb_width + sbb_x;
+        if (tile_col != cur_col) {
+            cur_col = tile_col;
 
-        // Local tile position within the 32x32 screen block
-        uint32_t local_col = tile_col % 32;
-        uint32_t local_row = tile_row % 32;
+            // Determine which screen block this tile falls in.
+            // Each screen block is 32x32 tiles. For maps wider/taller than 256px,
+            // multiple screen blocks are arranged in a grid.
+            uint32_t sbb_x = tile_col / 32;  // 0 or 1 if map is 512 wide
+            uint32_t sbb_y = tile_row / 32;  // 0 or 1 if map is 512 tall
+            uint32_t block_offset = sbb_y * sbb_width + sbb_x;
 
-        // Read tilemap entry (16-bit) from VRAM
-        uint32_t map_addr = screen_base
-                          + block_offset * 0x800
-                          + (local_row * 32 + local_col) * 2;
-        uint16_t tile_entry = vram_read16(ppu->vram, map_addr);
+            // Read tilemap entry (16-bit) from VRAM
+            uint32_t map_addr = screen_base
+                              + block_offset * 0x800
+                              + ((tile_row % 32) * 32 + tile_col % 32) * 2;
+            uint16_t tile_entry = vram_read16(ppu->vram, map_addr);
 
-        // Extract tilemap entry fields
-        uint32_t tile_num = tile_entry & 0x3FF;        // Bits 9-0: tile number
-        uint32_t h_flip   = BIT(tile_entry, 10);       // Bit 10: horizontal flip
-        uint32_t v_flip   = BIT(tile_entry, 11);       // Bit 11: vertical flip
-        uint32_t pal_num  = BITS(tile_entry, 15, 12);  // Bits 15-12: palette (4bpp only)
+            uint32_t tile_num = tile_entry & 0x3FF;       // Bits 9-0: tile number
+            h_flip = BIT(tile_entry, 10);                 // Bit 10: horizontal flip
+            uint32_t v_flip = BIT(tile_entry, 11);        // Bit 11: vertical flip
+            pal_base = color_mode ? 0 : BITS(tile_entry, 15, 12) * 16;
 
-        // Apply vertical flip to select the correct row within the tile
-        uint32_t ty = v_flip ? (7 - pixel_y) : pixel_y;
+            // BGs can't reach OBJ VRAM: tiles past 64 KB are transparent (mGBA).
+            uint32_t ty = v_flip ? (7 - pixel_y) : pixel_y;
+            uint32_t row_addr = char_base + (tile_num * 8 + ty) * row_bytes;
+            row = &ppu->vram[row_addr];
+            row_empty = true;
+            for (uint32_t i = 0; i < row_bytes && row_addr < 0x10000; i++) {
+                if (row[i]) row_empty = false;
+            }
+        }
+        if (row_empty) continue;
 
         // Apply horizontal flip to select the correct column within the tile
         uint32_t tx = h_flip ? (7 - pixel_x) : pixel_x;
 
-        uint8_t color_idx;
+        // 4bpp packs two pixels per byte: low nibble = left pixel (even x)
+        uint32_t color_idx = color_mode ? row[tx] : (row[tx / 2] >> ((tx & 1) * 4)) & 0x0F;
 
-        if (color_mode == 0) {
-            // 4bpp mode: 32 bytes per tile, 4 bytes per row, 2 pixels per byte
-            uint32_t tile_addr = char_base + tile_num * 32 + ty * 4 + tx / 2;
-            tile_addr = vram_mirror(tile_addr);
-            uint8_t byte = ppu->vram[tile_addr];
+        // Palette index 0 = transparent
+        if (color_idx == 0) continue;
 
-            // Low nibble = left pixel (even x), high nibble = right pixel (odd x)
-            if (tx & 1) {
-                color_idx = (byte >> 4) & 0x0F;
-            } else {
-                color_idx = byte & 0x0F;
-            }
-
-            // Palette index 0 = transparent
-            if (color_idx == 0) {
-                continue;
-            }
-
-            // Look up color from the sub-palette (pal_num * 16 + color_idx)
-            uint32_t pal_offset = (pal_num * 16 + color_idx) * 2;
-            uint16_t color = (uint16_t)ppu->palette_ram[pal_offset]
-                           | ((uint16_t)ppu->palette_ram[pal_offset + 1] << 8);
-            ppu_push_pixel(ppu, (uint32_t)screen_x, color, (uint8_t)bg_index);
-        } else {
-            // 8bpp mode: 64 bytes per tile, 8 bytes per row, 1 byte per pixel
-            uint32_t tile_addr = char_base + tile_num * 64 + ty * 8 + tx;
-            tile_addr = vram_mirror(tile_addr);
-            color_idx = ppu->vram[tile_addr];
-
-            // Palette index 0 = transparent
-            if (color_idx == 0) {
-                continue;
-            }
-
-            // Look up color from the full 256-color palette
-            uint32_t pal_offset = color_idx * 2;
-            uint16_t color = (uint16_t)ppu->palette_ram[pal_offset]
-                           | ((uint16_t)ppu->palette_ram[pal_offset + 1] << 8);
-            ppu_push_pixel(ppu, (uint32_t)screen_x, color, (uint8_t)bg_index);
-        }
+        uint32_t pal_offset = (pal_base + color_idx) * 2;
+        uint16_t color = (uint16_t)ppu->palette_ram[pal_offset]
+                       | ((uint16_t)ppu->palette_ram[pal_offset + 1] << 8);
+        ppu_push_pixel(ppu, screen_x, color, (uint8_t)bg_index);
     }
 }
 

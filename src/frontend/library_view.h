@@ -28,6 +28,7 @@ typedef struct {
     float w, h;               /* area in points; set before handling input or drawing */
     int32_t sel;              /* LIB_SEL_BANNER or a games[] index */
     int32_t scroll;           /* first table row shown */
+    float wheel;              /* scrolled part of a row not applied yet */
     uint8_t hover;            /* LibHit */
     int32_t hover_row;
     uint32_t last_click_ms;

@@ -65,9 +65,10 @@ static bool surface_fit(Frontend* fe, Surface* s) {
     int out_w = 0, out_h = 0, win_w = 0, win_h = 0;
     SDL_GetRendererOutputSize(fe->renderer, &out_w, &out_h);
     SDL_GetWindowSize(fe->window, &win_w, &win_h);
-    s->density = library_density(out_w, out_h, win_w);
-    if (out_w == s->w && out_h == s->h && s->tex) return true;
-    surface_free(s);
+    bool fits = out_w == s->w && out_h == s->h && s->tex;
+    if (!fits) surface_free(s);
+    s->density = library_density(out_w, out_h, win_w);   /* after the free, which zeroes it */
+    if (fits) return true;
     if (out_w <= 0 || out_h <= 0) return false;
     s->px = (uint32_t*)calloc((size_t)out_w * (size_t)out_h, sizeof(uint32_t));
     s->tex = SDL_CreateTexture(fe->renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, out_w, out_h);

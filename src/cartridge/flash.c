@@ -34,7 +34,7 @@ uint8_t flash_read(FlashChip* flash, uint32_t addr) {
     return flash->data[flash->bank * 0x10000 + addr];
 }
 
-void flash_write(FlashChip* flash, uint32_t addr, uint8_t val) {
+bool flash_write(FlashChip* flash, uint32_t addr, uint8_t val) {
     addr &= 0xFFFF;
 
     switch (flash->state) {
@@ -57,19 +57,19 @@ void flash_write(FlashChip* flash, uint32_t addr, uint8_t val) {
             switch (val) {
             case 0x90: // Enter chip identification
                 flash->state = FLASH_AUTOSELECT;
-                return;
+                return false;
             case 0xF0: // Exit / reset
                 flash->state = FLASH_READY;
-                return;
+                return false;
             case 0x80: // Erase preparation
                 flash->state = FLASH_ERASE;
-                return;
+                return false;
             case 0xA0: // Byte program
                 flash->state = FLASH_WRITE;
-                return;
+                return false;
             case 0xB0: // Bank switch (128K only)
                 flash->state = FLASH_BANKSWITCH;
-                return;
+                return false;
             }
         }
         flash->state = FLASH_READY;
@@ -105,12 +105,14 @@ void flash_write(FlashChip* flash, uint32_t addr, uint8_t val) {
             memset(flash->data, 0xFF, sizeof(flash->data));
             LOG_DEBUG("Flash: chip erase");
             flash->state = FLASH_READY;
+            return true;
         } else if (val == 0x30) {
             // Sector erase — erase 4KB sector at aligned address
             uint32_t sector = (flash->bank * 0x10000) + (addr & 0xF000);
             memset(&flash->data[sector], 0xFF, 0x1000);
             LOG_DEBUG("Flash: sector erase at 0x%06X", sector);
             flash->state = FLASH_READY;
+            return true;
         } else {
             flash->state = FLASH_READY;
         }
@@ -120,7 +122,7 @@ void flash_write(FlashChip* flash, uint32_t addr, uint8_t val) {
         // Single byte program — can only clear bits (AND with existing)
         flash->data[flash->bank * 0x10000 + addr] &= val;
         flash->state = FLASH_READY;
-        break;
+        return true;
 
     case FLASH_BANKSWITCH:
         /* Only the 128K chip has banks; a 64K chip ignores the value so
@@ -131,4 +133,5 @@ void flash_write(FlashChip* flash, uint32_t addr, uint8_t val) {
         flash->state = FLASH_READY;
         break;
     }
+    return false;
 }

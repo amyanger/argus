@@ -145,6 +145,22 @@ void ppu_render_scanline(PPU* ppu) {
     ppu->bg_ref_y[1] += (int32_t)ppu->bg_pd[1];
 }
 
+void ppu_redraw_frame(PPU* ppu) {
+    uint16_t vcount = ppu->vcount;
+    int32_t ref_x[2] = {ppu->bg_ref_x[0], ppu->bg_ref_x[1]};
+    int32_t ref_y[2] = {ppu->bg_ref_y[0], ppu->bg_ref_y[1]};
+    for (int i = 0; i < 2; i++) {
+        ppu->bg_ref_x[i] = ppu->bg_ref_x_latch[i];
+        ppu->bg_ref_y[i] = ppu->bg_ref_y_latch[i];
+    }
+    for (ppu->vcount = 0; ppu->vcount < VDRAW_LINES; ppu->vcount++) ppu_render_scanline(ppu);
+    ppu->vcount = vcount;
+    for (int i = 0; i < 2; i++) {
+        ppu->bg_ref_x[i] = ref_x[i];
+        ppu->bg_ref_y[i] = ref_y[i];
+    }
+}
+
 void ppu_set_hblank(PPU* ppu, bool active) {
     if (active) {
         ppu->dispstat |= (1 << 1); // Set HBlank flag
